@@ -259,7 +259,7 @@
     const faceFwd = new T.Vec3();
 
     window.__hyperCam = function (dt) {
-      if (origHyperCam) origHyperCam(dt);
+      const handled = origHyperCam ? origHyperCam(dt) : true;
 
       const talkEl = UI.fe("talk");
       const inTalk = !!(talkEl && talkEl.classList.contains("on"));
@@ -271,7 +271,7 @@
         faceKeyLight.intensity = 0;
         R.setDofOverride(0);
         if (savedFov) { G.camera.fov = savedFov; G.camera.updateProjectionMatrix(); savedFov = null; }
-        return;
+        return handled;
       }
 
       if (!faceCamInit) {
@@ -324,6 +324,7 @@
       const trueDist = G.camera.position.distanceTo(lookGoal);
       R.setFocusDist(trueDist);
       R.setDofOverride(faceCamOn ? 0.88 : 0.82);
+      return true;
     };
 
     // =========================================================================

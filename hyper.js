@@ -1612,6 +1612,7 @@
         cam.position.y += (Math.random() - 0.5) * C.ga * 0.18;
         C.ga = Math.max(0, C.ga - dt * 2.2);
       }
+      cam.updateMatrixWorld(true);
 
       const fp = E.farPlane();
       if (fp) fp.visible = desiredDist > 6000;
