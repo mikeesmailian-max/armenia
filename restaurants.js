@@ -355,6 +355,7 @@
         if (o.material) {
           const ms = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of ms) {
+            if (m === window.__restBrickMat) continue;
             if (m.map && m.map.isCanvasTexture) m.map.dispose();
             m.dispose();
           }
@@ -415,15 +416,17 @@
       const woodMat = new T.StdMat({ color: floorHex, roughness: 0.52 });
       const accentMat = new T.StdMat({ color: accentHex, roughness: 0.65 });
       const darkMat = new T.StdMat({ color: 0x1e1a1b, roughness: 0.35, metalness: 0.45 });
-      const ld = T.TexLoader;
-      let brickMat;
-      if (ld) {
-        const bm = ld.load("real_4k/tuff_pink_c.jpg"); bm.colorSpace = T.SRGB; bm.wrapS = bm.wrapT = 1000; bm.repeat.set(2, 2); bm.anisotropy = 16;
-        const bn = ld.load("real_4k/tuff_pink_n.jpg"); bn.wrapS = bn.wrapT = 1000; bn.repeat.set(2, 2); bn.anisotropy = 16;
-        brickMat = new T.StdMat({ color: 0xd49078, map: bm, normalMap: bn, normalScale: new T.Vec2(0.9, 0.9), roughness: 0.84 });
-      } else {
-        brickMat = new T.StdMat({ color: 0x994a36, roughness: 0.88 });
+      if (!window.__restBrickMat) {
+        const ld = T.TexLoader;
+        if (ld) {
+          const bm = ld.load("real_4k/tuff_pink_c.jpg"); bm.colorSpace = T.SRGB; bm.wrapS = bm.wrapT = 1000; bm.repeat.set(2, 2); bm.anisotropy = 8;
+          const bn = ld.load("real_4k/tuff_pink_n.jpg"); bn.wrapS = bn.wrapT = 1000; bn.repeat.set(2, 2); bn.anisotropy = 8;
+          window.__restBrickMat = new T.StdMat({ color: 0xd49078, map: bm, normalMap: bn, normalScale: new T.Vec2(0.9, 0.9), roughness: 0.84 });
+        } else {
+          window.__restBrickMat = new T.StdMat({ color: 0x994a36, roughness: 0.88 });
+        }
       }
+      const brickMat = window.__restBrickMat;
 
       // A. Bespoke Glowing Restaurant Name Marquee Sign on Back Wall!
       const sign = new T.Mesh(
@@ -451,8 +454,6 @@
         animEmbers.push(coals);
         const hood = new T.Mesh(new T.Cyl(0.35, 1.35, 1.0, 4).rotateY(Math.PI / 4), darkMat);
         hood.position.set(2.6, 2.55, -hz + 0.55); ug.add(hood);
-        const fireLt = new T.PointLight(0xff6b2b, 2.4, 9, 1.6);
-        fireLt.position.set(2.6, 1.5, -hz + 0.8); ug.add(fireLt);
         for (const [kx, kz, sc] of [[hx - 0.85, -hz + 1.25, 0.92], [hx - 1.5, -hz + 0.95, 0.72]]) {
           const jar = new T.Mesh(new T.Sph(0.34 * sc, 12, 10), brickMat);
           jar.scale.set(1, 1.45, 1); jar.position.set(kx, 0.48 * sc, kz); ug.add(jar);
@@ -468,8 +469,6 @@
         const fireMouth = new T.Mesh(new T.Plane(0.72, 0.48), new T.BasicMat({ color: 0xff7722 }));
         fireMouth.position.set(2.6, 1.22, -hz + 1.70); ug.add(fireMouth);
         animEmbers.push(fireMouth);
-        const ovenLt = new T.PointLight(0xff7e2e, 2.5, 10, 1.6);
-        ovenLt.position.set(2.6, 1.4, -hz + 2.0); ug.add(ovenLt);
       } else if (cp === "izakaya_lanterns") {
         // Symmetrical Glowing Crimson Paper Izakaya Lanterns (clear of marquee!) + Multi-Cluster Sakura Tree!
         const torii = new T.Mesh(new T.Box(hx * 1.5, 0.14, 0.14), new T.StdMat({ color: 0xb82222, roughness: 0.4 }));
@@ -625,9 +624,7 @@
     };
 
     // Subtle ember flicker animation inside open-fire restaurants
-    const prevWorldTick = window.__worldFXTick;
-    window.__worldFXTick = function (clock) {
-      if (prevWorldTick) prevWorldTick(clock);
+    window.__restaurantTick = function (clock) {
       if (G.INT && G.INT.on && animEmbers.length) {
         for (const em of animEmbers) {
           em.material.color.setHSL(0.05 + 0.015 * Math.sin(clock * 7.2), 0.96, 0.54 + 0.08 * Math.sin(clock * 10.5));

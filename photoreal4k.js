@@ -54,6 +54,8 @@
       m.roughness = 0.78;
       m.metalness = 0.04;
       m.envMapIntensity = 1.25;
+      // Share ONE compiled WebGL shader program across all human characters (zero shader-compile freezes!)
+      m.customProgramCacheKey = () => "human_sss_4k_v1";
 
       const prevCompile = m.onBeforeCompile;
       m.onBeforeCompile = (sh, ren) => {
@@ -153,6 +155,7 @@
         for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap"]) {
           if (m[k] && m[k].isTexture) { m[k].anisotropy = maxAniso; if (m[k].image) m[k].needsUpdate = true; }
         }
+        m.customProgramCacheKey = () => "arch_4k_v1";
         const prev = m.onBeforeCompile;
         m.onBeforeCompile = (sh, ren) => {
           if (prev) prev(sh, ren);
@@ -324,22 +327,31 @@
     };
 
     // =========================================================================
-    // 5. PER-FRAME MAINTENANCE TICK (CALLED BY render.js)
+    // 5. LIGHTWEIGHT PER-FRAME MAINTENANCE TICK (ZERO SCENE TRAVERSALS!)
     // =========================================================================
-    let scanTimer = 0;
-    window.__photorealTick = function () {
-      patchCityArchitecture();
-      if (P && P.actor) patchHumanActor(P.actor);
+    const patchedActors = new WeakSet();
+    let anisoDone = false;
+    let walkerScanIdx = 0;
 
-      scanTimer += 0.016;
-      if (scanTimer > 1.2 || anisoPassCount < 3) {
-        scanTimer = 0;
-        anisoPassCount++;
-        upgradeAllTexturesAniso();
-        const walkers = G.walkers || [];
-        for (const w of walkers) if (w && w.actor) patchHumanActor(w.actor);
-        const cops = G.cops || [];
-        for (const c of cops) if (c && c.actor) patchHumanActor(c.actor);
+    window.__photorealTick = function () {
+      if (!archPatched) patchCityArchitecture();
+      if (!anisoDone) {
+        anisoDone = true;
+        setTimeout(upgradeAllTexturesAniso, 1500); // Run ONCE after textures load — never stall during gameplay!
+      }
+      if (P && P.actor && !patchedActors.has(P.actor)) {
+        patchedActors.add(P.actor);
+        patchHumanActor(P.actor);
+      }
+      // Amortized 1-walker-per-frame check (0.01ms/frame, zero stutter!)
+      const walkers = G.walkers;
+      if (walkers && walkers.length) {
+        const w = walkers[walkerScanIdx % walkers.length];
+        walkerScanIdx++;
+        if (w && w.actor && !patchedActors.has(w.actor)) {
+          patchedActors.add(w.actor);
+          patchHumanActor(w.actor);
+        }
       }
     };
 

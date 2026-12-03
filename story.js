@@ -165,8 +165,8 @@
         const post = new T.Mesh(new T.Cyl(0.05, 0.05, 2.65, 8), gold);
         post.position.set(px, 1.32, 0.7); cafeGrp.add(post);
       }
-      const lamp = new T.PointLight(0xffcb78, emp.cafeLevel * 1.1, 12, 1.5);
-      lamp.position.set(0, 2.4, 0.9); cafeGrp.add(lamp);
+      const lamp = new T.Mesh(new T.Sph(0.16, 10, 8), new T.BasicMat({ color: 0xffd78a }));
+      lamp.position.set(0, 2.42, 0.72); cafeGrp.add(lamp);
 
       // Lv.2+ adds bistro patio tables & parasols!
       if (emp.cafeLevel >= 2) {

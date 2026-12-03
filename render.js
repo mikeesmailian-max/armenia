@@ -191,21 +191,13 @@
     const isGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
     const maxAniso = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 8;
 
-    // Upgrade Directional Sun Shadows to 4096x4096 Ultra-Crisp on hardware GPUs (tight ±48m frustum for 3.3x sharper shadows!)
-    if (sun && sun.shadow && renderer.capabilities) {
-      let isSoft = false;
-      try {
-        const gl = renderer.getContext();
-        const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
-        const rStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : "";
-        isSoft = /swiftshader|llvmpipe|software/i.test(rStr);
-      } catch {}
-      const smSize = (!isSoft && renderer.capabilities.maxTextureSize >= 4096) ? 4096 : 2048;
-      sun.shadow.mapSize.set(smSize, smSize);
+    // Crisp tight-frustum 2048x2048 shadows (2.7x sharper than stock ±75m frustum at 4x less GPU cost than 4096!)
+    if (sun && sun.shadow) {
+      sun.shadow.mapSize.set(2048, 2048);
       if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-      sun.shadow.bias = -0.00035;
-      sun.shadow.normalBias = 0.032;
-      Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 360 });
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.036;
+      Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 1, far: 320 });
       sun.shadow.camera.updateProjectionMatrix();
     }
 
@@ -261,22 +253,24 @@
 
     function ensureTargets() {
       renderer.getDrawingBufferSize(drawSize);
-      const w = Math.max(2, Math.floor(drawSize.x));
-      const h = Math.max(2, Math.floor(drawSize.y));
+      // Cap internal HDR buffer to max 2560px wide so high-DPI 4K/5K displays stay locked at smooth 60 FPS!
+      const scale = drawSize.x > 2560 ? (2560 / drawSize.x) : 1;
+      const w = Math.max(2, Math.floor(drawSize.x * scale));
+      const h = Math.max(2, Math.floor(drawSize.y * scale));
       if (rtScene && curW === w && curH === h) return;
       curW = w; curH = h;
       if (rtScene) rtScene.dispose();
       if (rtBloomA) rtBloomA.dispose();
       if (rtBloomB) rtBloomB.dispose();
 
-      // True WebGL2 Hardware 4x MSAA HDR target — razor-sharp anti-aliasing with ZERO software blur!
+      // Fast Hardware 2x MSAA HDR target — half the VRAM bandwidth of 4x MSAA, zero GPU stalls!
       const rtOpts = {
         minFilter: T.LinearFilter,
         magFilter: T.LinearFilter,
         type: T.HalfFloat,
         depthBuffer: true
       };
-      if (isGL2 && gfxMode === "ultra") rtOpts.samples = 4;
+      if (isGL2 && gfxMode === "ultra") rtOpts.samples = 2;
       rtScene = new T.RT(w, h, rtOpts);
       hasDepthTex = false;
 
@@ -298,6 +292,7 @@
 
       // A. Architectural Ground-to-Wall Contact Ambient Occlusion on EVERY Yerevan shopfront!
       const gf = nightObj.gf;
+      gf.customProgramCacheKey = () => "gf_ao_v1";
       gf.onBeforeCompile = (sh) => {
         sh.vertexShader = sh.vertexShader
           .replace("#include <common>", "#include <common>\nvarying vec3 vAOwp;")
@@ -317,6 +312,7 @@
         if (!roadMat || roadMat._hyperSheen) continue;
         roadMat._hyperSheen = true;
         roadMat.envMapIntensity = Math.max(roadMat.envMapIntensity || 1.0, 1.9);
+        roadMat.customProgramCacheKey = () => "road_wet_v1";
         roadMat.onBeforeCompile = (sh) => {
           sh.uniforms.uWetness = roadUniforms.uWetness;
           sh.uniforms.uRainActive = roadUniforms.uRainActive;
@@ -443,23 +439,13 @@
       }
 
       // Upgrade the REAL Republic Square Singing Fountains (G.FOUNT) with mirror water & evening under-glow!
-      if (G.FOUNT) {
-        const fx = G.FOUNT.x || 177, fz = G.FOUNT.z || 464, fa = G.FOUNT.a || 0.836;
-        if (G.FOUNT.water && G.FOUNT.water.material) {
-          const wm = G.FOUNT.water.material;
-          if (typeof wm.roughness === "number") wm.roughness = 0.03;
-          if (typeof wm.metalness === "number") wm.metalness = 0.34;
-          wm.envMapIntensity = 3.2;
-          wm.needsUpdate = true;
-        }
-        // Subtle animated underwater singing-fountain spotlights (active at sunset & night)
-        const s = Math.sin(fa), c = Math.cos(fa);
-        for (const off of [-14, 0, 14]) {
-          const pl = new T.PointLight(0x6ad4ff, 0, 22, 1.6);
-          pl.position.set(fx + off * s, 1.6, fz + off * c);
-          scene.add(pl);
-          fountainJets.push({ light: pl, ph: off * 0.12 });
-        }
+      if (G.FOUNT && G.FOUNT.water && G.FOUNT.water.material) {
+        const wm = G.FOUNT.water.material;
+        if (typeof wm.roughness === "number") wm.roughness = 0.03;
+        if (typeof wm.metalness === "number") wm.metalness = 0.34;
+        wm.envMapIntensity = 3.2;
+        wm.needsUpdate = true;
+        fountainJets.push({ mat: wm });
       }
     }
 
@@ -517,12 +503,16 @@
       // Animate volumetric sun-shafts & Republic Square Singing Fountains night glow
       const shaftsVisible = !G.INT.on && (mode === "golden" || mode === "dusk") && G.SKY.w === "clear";
       for (const b of sunShafts) b.visible = shaftsVisible;
-      const fGlow = (mode === "night" ? 2.6 : mode === "dusk" ? 1.1 : 0);
+      const fGlow = (mode === "night" ? 0.55 : mode === "dusk" ? 0.25 : 0);
       for (const fj of fountainJets) {
-        if (fj.light) {
-          fj.light.intensity = fGlow * (0.75 + 0.25 * Math.sin(renderClock * 1.4 + fj.ph));
-          const hue = (0.54 + 0.08 * Math.sin(renderClock * 0.45 + fj.ph)) % 1;
-          fj.light.color.setHSL(hue, 0.72, 0.62);
+        if (fj.mat && fj.mat.emissive) {
+          fj.mat.emissiveIntensity = fGlow * (0.78 + 0.22 * Math.sin(renderClock * 1.4));
+          if (fGlow > 0.01) {
+            const hue = (0.54 + 0.08 * Math.sin(renderClock * 0.45)) % 1;
+            fj.mat.emissive.setHSL(hue, 0.72, 0.45);
+          } else {
+            fj.mat.emissive.setHex(0x000000);
+          }
         }
       }
 
@@ -544,12 +534,13 @@
       const dofTarget = Math.max(fxState.dofOverride, inPhoto ? 0.45 : 0.0);
       fxState.dofCur += (dofTarget - fxState.dofCur) * 0.16;
 
-      // Call auxiliary world systems (weather, 3rd-person lean, destinations, story, spatial audio, 4K photoreal)
+      // Call auxiliary world systems (weather, 3rd-person lean, destinations, story, spatial audio, 4K photoreal, restaurants)
       if (window.__worldFXTick) window.__worldFXTick(renderClock);
       if (window.__destTick) window.__destTick(renderClock);
       if (window.__storyTick) window.__storyTick(renderClock);
       if (window.__spatialAudioTick) window.__spatialAudioTick(renderClock);
       if (window.__photorealTick) window.__photorealTick(renderClock);
+      if (window.__restaurantTick) window.__restaurantTick(renderClock);
 
       // Bypass post-processing if Native mode or failed
       const cv = UI.fe("c");

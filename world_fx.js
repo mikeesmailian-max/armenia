@@ -275,138 +275,159 @@
       return tex;
     }
 
-    function buildVenues() {
-      // Glowing street-side entrance medallions in Yerevan
+    // Single reusable static PointLight for entered 3D venues (eliminates 13 global PointLights & prevents runtime shader recompiles!)
+    const venueLight = new T.PointLight(0xffb36b, 0, 22, 1.3);
+    scene.add(venueLight);
+    const venueTexCache = {};
+
+    function getVenuePBR(prefix, rx, ry, tint, rough, met = 0.05, ns = 0.72) {
+      const ld = T.TexLoader;
+      if (!ld) return new T.StdMat({ color: tint, roughness: rough, metalness: met });
+      const key = `${prefix}_${rx}_${ry}`;
+      if (!venueTexCache[key]) {
+        const map = ld.load(prefix + "_c.jpg"); map.colorSpace = T.SRGB; map.wrapS = map.wrapT = 1000; map.repeat.set(rx, ry); map.anisotropy = 8;
+        const nrm = ld.load(prefix + "_n.jpg"); nrm.wrapS = nrm.wrapT = 1000; nrm.repeat.set(rx, ry); nrm.anisotropy = 8;
+        venueTexCache[key] = { map, nrm };
+      }
+      const { map, nrm } = venueTexCache[key];
+      return new T.StdMat({ color: tint, map, normalMap: nrm, normalScale: new T.Vec2(ns, ns), roughness: rough, metalness: met });
+    }
+
+    function buildVenueMarkers() {
+      // Lightweight street-side entrance signs in Yerevan (zero extra PointLights!)
+      const pillarMat = new T.StdMat({ color: 0x241d1a, metalness: 0.6, roughness: 0.4 });
       for (const v of VENUES) {
         const doorGrp = new T.Group();
         const post = new T.Mesh(new T.Box(2.2, 0.65, 0.14), new T.BasicMat({
           map: makeSignTex(v.name.split("·")[0].trim(), v.hy, "#1d1412", "#f5be78")
         }));
         post.position.set(0, 2.7, 0);
-        const pillarL = new T.Mesh(new T.Cyl(0.05, 0.05, 2.7, 8), new T.StdMat({ color: 0x241d1a, metalness: 0.6, roughness: 0.4 }));
+        const pillarL = new T.Mesh(new T.Cyl(0.05, 0.05, 2.7, 8), pillarMat);
         pillarL.position.set(-1.05, 1.35, 0);
         const pillarR = pillarL.clone(); pillarR.position.x = 1.05;
-        const lamp = new T.PointLight(v.lightHex, 1.4, 7.5, 1.6);
-        lamp.position.set(0, 2.5, 0.6);
-        doorGrp.add(post, pillarL, pillarR, lamp);
+        const globe = new T.Mesh(new T.Sph(0.11, 8, 6), new T.BasicMat({ color: v.lightHex }));
+        globe.position.set(0, 2.25, 0.14);
+        doorGrp.add(post, pillarL, pillarR, globe);
         doorGrp.position.set(v.streetX, 0, v.streetZ);
         scene.add(doorGrp);
         venueMarkers.push({ v, grp: doorGrp });
-
-        // Build full 3D Interior Room with REAL photographic stone & oak wood PBR normal maps!
-        const room = new T.Group();
-        room.position.set(v.roomX, 0, v.roomZ);
-
-        const ld = T.TexLoader;
-        const makeVenuePBR = (prefix, rx, ry, tint, rough, met = 0.05, ns = 0.72) => {
-          if (!ld) return new T.StdMat({ color: tint, roughness: rough, metalness: met });
-          const map = ld.load(prefix + "_c.jpg"); map.colorSpace = T.SRGB; map.wrapS = map.wrapT = 1000; map.repeat.set(rx, ry); map.anisotropy = 16;
-          const nrm = ld.load(prefix + "_n.jpg"); nrm.wrapS = nrm.wrapT = 1000; nrm.repeat.set(rx, ry); nrm.anisotropy = 16;
-          return new T.StdMat({ color: tint, map, normalMap: nrm, normalScale: new T.Vec2(ns, ns), roughness: rough, metalness: met });
-        };
-
-        const wallMat = makeVenuePBR("real_4k/tuff_pink", 4, 2, v.id === "malkhas_jazz" ? 0x614454 : v.id === "khorovats_tavern" ? 0xe0b4a2 : 0xb88b7a, 0.84, 0.04, 0.62);
-        const floorMat = makeVenuePBR("real/wood", 5, 5, v.id === "malkhas_jazz" ? 0x6e544a : 0x997862, 0.36, 0.08, 0.85);
-        const woodMat = makeVenuePBR("real/wood", 2, 1, 0x8a5d42, 0.48, 0.05, 0.85);
-        const goldMat = new T.StdMat({ color: 0xd9a24c, roughness: 0.22, metalness: 0.85 });
-        const darkMat = new T.StdMat({ color: 0x161418, roughness: 0.24, metalness: 0.42 });
-
-        // Floor, ceiling, 4 walls (14m x 5m x 14m)
-        const floor = new T.Mesh(new T.Plane(14, 14).rotateX(-Math.PI / 2), floorMat);
-        floor.receiveShadow = true; room.add(floor);
-        const ceil = new T.Mesh(new T.Plane(14, 14).rotateX(Math.PI / 2), new T.StdMat({ color: 0x1b1514, roughness: 0.9 }));
-        ceil.position.y = 4.6; room.add(ceil);
-
-        for (const [wx, wz, ry] of [[0, -7, 0], [0, 7, Math.PI], [-7, 0, Math.PI / 2], [7, 0, -Math.PI / 2]]) {
-          const w = new T.Mesh(new T.Plane(14, 4.6), wallMat);
-          w.position.set(wx, 2.3, wz); w.rotation.y = ry; w.receiveShadow = true;
-          room.add(w);
-        }
-
-        // Back wall glowing marquee sign
-        const sign = new T.Mesh(new T.Plane(5.2, 1.35), new T.BasicMat({
-          map: makeSignTex(v.name, v.hy, "#140d0c", "#ffcb7c")
-        }));
-        sign.position.set(0, 3.4, -6.92);
-        room.add(sign);
-
-        // Glowing Exit Door at south wall (z = +6.9)
-        const door = new T.Mesh(new T.Box(1.8, 2.7, 0.14), new T.StdMat({ color: 0x3b2217, roughness: 0.6 }));
-        door.position.set(0, 1.35, 6.9); room.add(door);
-        const exitSign = new T.Mesh(new T.Plane(1.3, 0.36), new T.BasicMat({
-          map: makeSignTex("EXIT TO YEREVAN", "Ելք · Press E", "#122618", "#9ef7b6")
-        }));
-        exitSign.position.set(0, 3.0, 6.88); exitSign.rotation.y = Math.PI;
-        room.add(exitSign);
-
-        // Warm interior chandelier / accent lighting
-        const l1 = new T.PointLight(v.lightHex, 3.2, 18, 1.4); l1.position.set(0, 3.8, -1.5); room.add(l1);
-        const l2 = new T.PointLight(0xffd2a0, 2.2, 16, 1.5); l2.position.set(-4, 3.2, 2.5); room.add(l2);
-        const l3 = new T.PointLight(v.accent, 1.8, 16, 1.5); l3.position.set(4, 3.2, 2.5); room.add(l3);
-
-        // Bar Counter & Interactive Hero Focal Point at z = -3.8
-        const bar = new T.Mesh(new T.Box(6.4, 1.15, 1.1), woodMat);
-        bar.position.set(0, 0.575, -3.8); bar.castShadow = bar.receiveShadow = true; room.add(bar);
-        const barTop = new T.Mesh(new T.Box(6.6, 0.08, 1.25), goldMat);
-        barTop.position.set(0, 1.18, -3.8); room.add(barTop);
-
-        if (v.id === "saryan_wine") {
-          // Wine Bar: Oak wine barrels + glowing backlit bottle wall!
-          for (let i = -2; i <= 2; i++) {
-            const barrel = new T.Mesh(new T.Cyl(0.45, 0.42, 1.05, 12), woodMat);
-            barrel.position.set(i * 2.1, 0.525, -5.8); room.add(barrel);
-          }
-          for (let row = 0; row < 3; row++) {
-            for (let col = -4; col <= 4; col++) {
-              const btl = new T.Mesh(new T.Cyl(0.055, 0.06, 0.34, 8), new T.StdMat({
-                color: (col + row) % 2 === 0 ? 0x7a1220 : 0x1a5934, roughness: 0.12, metalness: 0.2, emissive: 0x26060a
-              }));
-              btl.position.set(col * 0.52, 1.55 + row * 0.46, -6.75);
-              room.add(btl);
-            }
-          }
-        } else if (v.id === "malkhas_jazz") {
-          // Jazz Club: Velvet stage, glossy grand piano & brass spotlight!
-          const stage = new T.Mesh(new T.Box(8.5, 0.38, 3.4), new T.StdMat({ color: 0x3b121b, roughness: 0.7 }));
-          stage.position.set(0, 0.19, -5.2); room.add(stage);
-          const pianoBody = new T.Mesh(new T.Box(2.2, 0.72, 1.5), darkMat);
-          pianoBody.position.set(-1.4, 1.15, -5.2); room.add(pianoBody);
-          const pianoKeys = new T.Mesh(new T.Box(1.6, 0.08, 0.28), new T.BasicMat({ color: 0xfefefe }));
-          pianoKeys.position.set(-1.4, 1.05, -4.42); room.add(pianoKeys);
-          const bass = new T.Mesh(new T.Cyl(0.28, 0.36, 1.65, 10), woodMat);
-          bass.position.set(1.6, 1.25, -5.1); bass.rotation.z = 0.12; room.add(bass);
-          const spot = new T.PointLight(0xffaa44, 4.2, 14, 1.4);
-          spot.position.set(0, 4.0, -4.8); room.add(spot);
-        } else {
-          // Khorovats Tavern: Brick charcoal mangal grill with glowing embers + woven wall carpets!
-          const mangal = new T.Mesh(new T.Box(3.4, 1.0, 1.1), new T.StdMat({ color: 0x6b3a2e, roughness: 0.9 }));
-          mangal.position.set(0, 0.5, -5.8); room.add(mangal);
-          const coals = new T.Mesh(new T.Plane(3.0, 0.85).rotateX(-Math.PI / 2), new T.BasicMat({ color: 0xff5a1f }));
-          coals.position.set(0, 1.02, -5.8); room.add(coals);
-          emberMeshes.push(coals);
-          for (const sx of [-6.92, 6.92]) {
-            const rug = new T.Mesh(new T.Plane(3.2, 2.0), new T.StdMat({ color: 0x8f1d24, roughness: 0.92 }));
-            rug.position.set(sx, 2.4, -1.0); rug.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
-            room.add(rug);
-          }
-        }
-
-        // Cozy candlelit dining tables on left and right
-        for (const [tx, tz] of [[-4.2, -0.5], [-4.2, 3.0], [4.2, -0.5], [4.2, 3.0]]) {
-          const top = new T.Mesh(new T.Cyl(0.75, 0.75, 0.07, 16), woodMat);
-          top.position.set(tx, 0.78, tz); room.add(top);
-          const leg = new T.Mesh(new T.Cyl(0.08, 0.16, 0.78, 8), darkMat);
-          leg.position.set(tx, 0.39, tz); room.add(leg);
-          const candle = new T.Mesh(new T.Cyl(0.03, 0.03, 0.14, 6), new T.BasicMat({ color: 0xffe4a0 }));
-          candle.position.set(tx, 0.88, tz); room.add(candle);
-        }
-
-        room.visible = false;
-        scene.add(room);
-        venueGroups[v.id] = room;
       }
     }
-    buildVenues();
+    buildVenueMarkers();
+
+    function ensureVenueRoom(v) {
+      if (venueGroups[v.id]) return venueGroups[v.id];
+
+      // Lazy-build full 3D Interior Room ONLY when the player steps inside!
+      const room = new T.Group();
+      room.position.set(v.roomX, 0, v.roomZ);
+
+      const wallMat = getVenuePBR("real_4k/tuff_pink", 4, 2, v.id === "malkhas_jazz" ? 0x614454 : v.id === "khorovats_tavern" ? 0xe0b4a2 : 0xb88b7a, 0.84, 0.04, 0.62);
+      const floorMat = getVenuePBR("real/wood", 5, 5, v.id === "malkhas_jazz" ? 0x6e544a : 0x997862, 0.36, 0.08, 0.85);
+      const woodMat = getVenuePBR("real/wood", 2, 1, 0x8a5d42, 0.48, 0.05, 0.85);
+      const goldMat = new T.StdMat({ color: 0xd9a24c, roughness: 0.22, metalness: 0.85 });
+      const darkMat = new T.StdMat({ color: 0x161418, roughness: 0.24, metalness: 0.42 });
+
+      // Floor, ceiling, 4 walls (14m x 5m x 14m)
+      const floor = new T.Mesh(new T.Plane(14, 14).rotateX(-Math.PI / 2), floorMat);
+      floor.receiveShadow = true; room.add(floor);
+      const ceil = new T.Mesh(new T.Plane(14, 14).rotateX(Math.PI / 2), new T.StdMat({ color: 0x1b1514, roughness: 0.9 }));
+      ceil.position.y = 4.6; room.add(ceil);
+
+      for (const [wx, wz, ry] of [[0, -7, 0], [0, 7, Math.PI], [-7, 0, Math.PI / 2], [7, 0, -Math.PI / 2]]) {
+        const w = new T.Mesh(new T.Plane(14, 4.6), wallMat);
+        w.position.set(wx, 2.3, wz); w.rotation.y = ry; w.receiveShadow = true;
+        room.add(w);
+      }
+
+      // Back wall glowing marquee sign
+      const sign = new T.Mesh(new T.Plane(5.2, 1.35), new T.BasicMat({
+        map: makeSignTex(v.name, v.hy, "#140d0c", "#ffcb7c")
+      }));
+      sign.position.set(0, 3.4, -6.92);
+      room.add(sign);
+
+      // Glowing Exit Door at south wall (z = +6.9)
+      const door = new T.Mesh(new T.Box(1.8, 2.7, 0.14), new T.StdMat({ color: 0x3b2217, roughness: 0.6 }));
+      door.position.set(0, 1.35, 6.9); room.add(door);
+      const exitSign = new T.Mesh(new T.Plane(1.3, 0.36), new T.BasicMat({
+        map: makeSignTex("EXIT TO YEREVAN", "Ելք · Press E", "#122618", "#9ef7b6")
+      }));
+      exitSign.position.set(0, 3.0, 6.88); exitSign.rotation.y = Math.PI;
+      room.add(exitSign);
+
+      // Warm glowing ceiling chandelier globes (no dynamic PointLights!)
+      const bulbMat = new T.BasicMat({ color: v.lightHex });
+      for (const [lx, lz] of [[0, -1.5], [-4, 2.5], [4, 2.5]]) {
+        const bulb = new T.Mesh(new T.Sph(0.22, 10, 8), bulbMat);
+        bulb.position.set(lx, 4.15, lz); room.add(bulb);
+      }
+
+      // Bar Counter & Interactive Hero Focal Point at z = -3.8
+      const bar = new T.Mesh(new T.Box(6.4, 1.15, 1.1), woodMat);
+      bar.position.set(0, 0.575, -3.8); bar.castShadow = bar.receiveShadow = true; room.add(bar);
+      const barTop = new T.Mesh(new T.Box(6.6, 0.08, 1.25), goldMat);
+      barTop.position.set(0, 1.18, -3.8); room.add(barTop);
+
+      if (v.id === "saryan_wine") {
+        // Wine Bar: Oak wine barrels + glowing backlit bottle wall!
+        for (let i = -2; i <= 2; i++) {
+          const barrel = new T.Mesh(new T.Cyl(0.45, 0.42, 1.05, 12), woodMat);
+          barrel.position.set(i * 2.1, 0.525, -5.8); room.add(barrel);
+        }
+        const btlRed = new T.StdMat({ color: 0x7a1220, roughness: 0.12, metalness: 0.2, emissive: 0x26060a });
+        const btlGrn = new T.StdMat({ color: 0x1a5934, roughness: 0.12, metalness: 0.2, emissive: 0x062010 });
+        const btlGeo = new T.Cyl(0.055, 0.06, 0.34, 8);
+        for (let row = 0; row < 3; row++) {
+          for (let col = -4; col <= 4; col++) {
+            const btl = new T.Mesh(btlGeo, (col + row) % 2 === 0 ? btlRed : btlGrn);
+            btl.position.set(col * 0.52, 1.55 + row * 0.46, -6.75);
+            room.add(btl);
+          }
+        }
+      } else if (v.id === "malkhas_jazz") {
+        // Jazz Club: Velvet stage, glossy grand piano & brass spotlight!
+        const stage = new T.Mesh(new T.Box(8.5, 0.38, 3.4), new T.StdMat({ color: 0x3b121b, roughness: 0.7 }));
+        stage.position.set(0, 0.19, -5.2); room.add(stage);
+        const pianoBody = new T.Mesh(new T.Box(2.2, 0.72, 1.5), darkMat);
+        pianoBody.position.set(-1.4, 1.15, -5.2); room.add(pianoBody);
+        const pianoKeys = new T.Mesh(new T.Box(1.6, 0.08, 0.28), new T.BasicMat({ color: 0xfefefe }));
+        pianoKeys.position.set(-1.4, 1.05, -4.42); room.add(pianoKeys);
+        const bass = new T.Mesh(new T.Cyl(0.28, 0.36, 1.65, 10), woodMat);
+        bass.position.set(1.6, 1.25, -5.1); bass.rotation.z = 0.12; room.add(bass);
+      } else {
+        // Khorovats Tavern: Brick charcoal mangal grill with glowing embers + woven wall carpets!
+        const mangal = new T.Mesh(new T.Box(3.4, 1.0, 1.1), new T.StdMat({ color: 0x6b3a2e, roughness: 0.9 }));
+        mangal.position.set(0, 0.5, -5.8); room.add(mangal);
+        const coals = new T.Mesh(new T.Plane(3.0, 0.85).rotateX(-Math.PI / 2), new T.BasicMat({ color: 0xff5a1f }));
+        coals.position.set(0, 1.02, -5.8); room.add(coals);
+        emberMeshes.push(coals);
+        for (const sx of [-6.92, 6.92]) {
+          const rug = new T.Mesh(new T.Plane(3.2, 2.0), new T.StdMat({ color: 0x8f1d24, roughness: 0.92 }));
+          rug.position.set(sx, 2.4, -1.0); rug.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+          room.add(rug);
+        }
+      }
+
+      // Cozy candlelit dining tables on left and right
+      const topGeo = new T.Cyl(0.75, 0.75, 0.07, 16);
+      const legGeo = new T.Cyl(0.08, 0.16, 0.78, 8);
+      const cdlGeo = new T.Cyl(0.03, 0.03, 0.14, 6);
+      const cdlMat = new T.BasicMat({ color: 0xffe4a0 });
+      for (const [tx, tz] of [[-4.2, -0.5], [-4.2, 3.0], [4.2, -0.5], [4.2, 3.0]]) {
+        const top = new T.Mesh(topGeo, woodMat);
+        top.position.set(tx, 0.78, tz); room.add(top);
+        const leg = new T.Mesh(legGeo, darkMat);
+        leg.position.set(tx, 0.39, tz); room.add(leg);
+        const candle = new T.Mesh(cdlGeo, cdlMat);
+        candle.position.set(tx, 0.88, tz); room.add(candle);
+      }
+
+      room.visible = false;
+      scene.add(room);
+      venueGroups[v.id] = room;
+      return room;
+    }
 
     function enterVenue(id) {
       const v = VENUES.find(x => x.id === id);
@@ -415,11 +436,15 @@
       if (P.car && G.leaveCar) G.leaveCar();
       if (!activeVenue) {
         savedOutdoor = { x: P.x, z: P.z, yaw: P.yaw };
-      } else {
+      } else if (venueGroups[activeVenue.id]) {
         venueGroups[activeVenue.id].visible = false;
       }
+      const room = ensureVenueRoom(v);
       activeVenue = v;
-      venueGroups[v.id].visible = true;
+      room.visible = true;
+      venueLight.position.set(v.roomX, 3.9, v.roomZ - 1.2);
+      venueLight.color.setHex(v.lightHex);
+      venueLight.intensity = 4.4;
       P.x = v.roomX;
       P.z = v.roomZ + 4.4;
       P.yaw = Math.PI;
@@ -433,7 +458,8 @@
 
     function exitVenue(quiet) {
       if (!activeVenue) return;
-      venueGroups[activeVenue.id].visible = false;
+      if (venueGroups[activeVenue.id]) venueGroups[activeVenue.id].visible = false;
+      venueLight.intensity = 0;
       const prev = savedOutdoor || { x: activeVenue.streetX, z: activeVenue.streetZ + 3, yaw: 0 };
       activeVenue = null;
       savedOutdoor = null;
