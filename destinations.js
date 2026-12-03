@@ -85,55 +85,55 @@
       return bus;
     }
 
-    function makeStoneTex(baseHex, mortarHex, repX, repY) {
-      const cv = document.createElement("canvas");
-      cv.width = 256; cv.height = 256;
-      const g = cv.getContext("2d");
-      g.fillStyle = mortarHex; g.fillRect(0, 0, 256, 256);
-      const rows = 8, cols = 4, bh = 256 / rows, bw = 256 / cols;
-      for (let r = 0; r < rows; r++) {
-        const off = (r % 2) * (bw * 0.5);
-        for (let c = -1; c <= cols; c++) {
-          g.fillStyle = baseHex;
-          g.fillRect(c * bw + off + 2, r * bh + 2, bw - 4, bh - 4);
-          const shade = ((r * 13 + c * 29) % 19) - 9;
-          g.fillStyle = shade > 0 ? `rgba(255,245,230,${shade * 0.009})` : `rgba(20,12,10,${-shade * 0.011})`;
-          g.fillRect(c * bw + off + 2, r * bh + 2, bw - 4, bh - 4);
-        }
-      }
-      const tex = new T.CanvasTex(cv);
-      tex.colorSpace = T.SRGB;
-      tex.wrapS = tex.wrapT = 1000; // RepeatWrapping
-      tex.repeat.set(repX, repY);
-      return tex;
+    function loadPBR(prefix, repX, repY, rough = 0.84, tintHex = 0xffffff, normScale = 1.75) {
+      const ld = T.TexLoader;
+      if (!ld) return new T.StdMat({ color: tintHex, roughness: rough });
+      const map = ld.load(prefix + "_c.jpg");
+      map.colorSpace = T.SRGB;
+      map.wrapS = map.wrapT = 1000;
+      map.repeat.set(repX, repY);
+      map.anisotropy = 16;
+      const nrm = ld.load(prefix + "_n.jpg");
+      nrm.wrapS = nrm.wrapT = 1000;
+      nrm.repeat.set(repX, repY);
+      nrm.anisotropy = 16;
+      return new T.StdMat({
+        color: tintHex, map, normalMap: nrm, normalScale: new T.Vec2(normScale, normScale),
+        roughness: rough, metalness: 0.04
+      });
     }
 
-    function buildArmenianChurch(tuffColor, roofColor, scale = 1) {
+    function buildArmenianChurch(pbrPrefix, roofColor, scale = 1) {
       const g = new T.Group();
-      const hexStr = "#" + tuffColor.toString(16).padStart(6, "0");
-      const stone = new T.StdMat({ color: 0xffffff, map: makeStoneTex(hexStr, "#3b2c26", 3, 2), roughness: 0.84 });
-      const roof = new T.StdMat({ color: roofColor, roughness: 0.65 });
-      const gold = new T.StdMat({ color: 0xdfb254, roughness: 0.25, metalness: 0.85 });
+      const stone = loadPBR(pbrPrefix, 3, 2, 0.84, 0xffffff, 1.9);
+      const roof = loadPBR(pbrPrefix, 2, 2, 0.72, roofColor, 1.5);
+      const gold = new T.StdMat({ color: 0xdfb254, roughness: 0.22, metalness: 0.88 });
 
-      // Cruciform nave
+      // Cruciform nave with stepped stone plinth & cornice
+      const plinth = new T.Mesh(new T.Box(12.8, 0.65, 12.8), stone);
+      plinth.position.y = 0.32; g.add(plinth);
       const naveA = new T.Mesh(new T.Box(8.5, 6.2, 12.2), stone);
-      naveA.position.y = 3.1; naveA.castShadow = naveA.receiveShadow = true; g.add(naveA);
+      naveA.position.y = 3.4; naveA.castShadow = naveA.receiveShadow = true; g.add(naveA);
       const naveB = new T.Mesh(new T.Box(12.2, 5.6, 7.2), stone);
-      naveB.position.y = 2.8; naveB.castShadow = naveB.receiveShadow = true; g.add(naveB);
+      naveB.position.y = 3.1; naveB.castShadow = naveB.receiveShadow = true; g.add(naveB);
 
-      // Polygonal drum + iconic Armenian conical umbrella dome!
+      // Polygonal drum with stone cornice ring + iconic Armenian conical umbrella dome!
       const drum = new T.Mesh(new T.Cyl(2.65, 2.75, 4.4, 12), stone);
-      drum.position.y = 8.1; drum.castShadow = true; g.add(drum);
-      const cone = new T.Mesh(new T.Cyl(0.18, 3.05, 4.2, 12), roof);
-      cone.position.y = 12.3; cone.castShadow = true; g.add(cone);
+      drum.position.y = 8.4; drum.castShadow = true; g.add(drum);
+      const drumRim = new T.Mesh(new T.Cyl(2.92, 2.86, 0.35, 12), stone);
+      drumRim.position.y = 10.6; g.add(drumRim);
+      const cone = new T.Mesh(new T.Cyl(0.18, 3.12, 4.3, 12), roof);
+      cone.position.y = 12.7; cone.castShadow = true; g.add(cone);
 
       // Gilded Armenian cross atop dome
-      const cV = new T.Mesh(new T.Box(0.16, 1.45, 0.16), gold); cV.position.y = 15.0; g.add(cV);
-      const cH = new T.Mesh(new T.Box(0.85, 0.16, 0.16), gold); cH.position.y = 15.25; g.add(cH);
+      const cV = new T.Mesh(new T.Box(0.16, 1.45, 0.16), gold); cV.position.y = 15.4; g.add(cV);
+      const cH = new T.Mesh(new T.Box(0.85, 0.16, 0.16), gold); cH.position.y = 15.65; g.add(cH);
 
-      // Arched portal doorway
-      const door = new T.Mesh(new T.Box(2.2, 3.4, 0.4), new T.StdMat({ color: 0x2b1912, roughness: 0.7 }));
-      door.position.set(0, 1.7, 6.1); g.add(door);
+      // Carved stone portal frame & recessed walnut door
+      const portalFrame = new T.Mesh(new T.Box(2.9, 4.0, 0.55), stone);
+      portalFrame.position.set(0, 2.0, 6.0); g.add(portalFrame);
+      const door = new T.Mesh(new T.Box(2.1, 3.3, 0.4), new T.StdMat({ color: 0x2b1912, roughness: 0.65 }));
+      door.position.set(0, 1.75, 6.18); g.add(door);
 
       g.scale.set(scale, scale, scale);
       return g;
@@ -182,18 +182,16 @@
       grp.position.set(h.ox, 0, h.oz);
 
       if (id === "khor_virap") {
-        // Sun-baked Armenian stone courtyard & vast Ararat Valley stretching to the horizon
-        const court = new T.Mesh(new T.Plane(76, 76).rotateX(-Math.PI / 2), new T.StdMat({
-          color: 0xffffff, map: makeStoneTex("#c8b196", "#8c7862", 14, 14), roughness: 0.88
-        }));
+        // Real photo-derived Armenian travertine courtyard & vast Ararat Valley
+        const court = new T.Mesh(new T.Plane(76, 76).rotateX(-Math.PI / 2), loadPBR("real_4k/travertine", 14, 14, 0.84, 0xffffff, 1.8));
         court.receiveShadow = true; grp.add(court);
         const valley = new T.Mesh(new T.Plane(2600, 2600).rotateX(-Math.PI / 2), new T.StdMat({ color: 0x7b8055, roughness: 0.94 }));
         valley.position.y = -4.5; grp.add(valley);
-        const hillSkirt = new T.Mesh(new T.Cyl(44, 72, 4.8, 24), new T.StdMat({ color: 0x9c8c72, roughness: 0.92 }));
+        const hillSkirt = new T.Mesh(new T.Cyl(44, 72, 4.8, 24), loadPBR("real_4k/tuff_pink", 12, 2, 0.92, 0xb8a38c, 1.4));
         hillSkirt.position.y = -2.42; grp.add(hillSkirt);
 
-        // Fortified Khor Virap stone monastery courtyard walls (wide open gateway at z=+17!) + cypress trees
-        const wallMat = new T.StdMat({ color: 0xffffff, map: makeStoneTex("#bd8d72", "#6b4d3e", 6, 2), roughness: 0.85 });
+        // Fortified Khor Virap pink-tuff monastery courtyard walls (wide open gateway at z=+17!) + cypress trees
+        const wallMat = loadPBR("real_4k/tuff_pink", 6, 2, 0.86, 0xffffff, 2.0);
         for (const [wx, wz, sx, sz] of [[-24, -4, 1.8, 42], [24, -4, 1.8, 42], [0, -24, 50, 1.8], [-17, 17, 16, 1.8], [17, 17, 16, 1.8]]) {
           const w = new T.Mesh(new T.Box(sx, 4.8, sz), wallMat);
           w.position.set(wx, 2.4, wz); w.castShadow = w.receiveShadow = true; grp.add(w);
@@ -201,7 +199,7 @@
         for (const [cx, cz, sc] of [[-18, 8, 1.1], [19, 6, 1.0], [-19, -15, 1.2], [18, -16, 1.15]]) grp.add(makeCypress(cx, cz, sc));
 
         // Iconic Khor Virap Red-Tuff Church in center of courtyard
-        const church = buildArmenianChurch(0xc9836a, 0x8f4c3a, 1.08);
+        const church = buildArmenianChurch("real_4k/tuff_pink", 0x995846, 1.08);
         church.position.set(0, 0, -7);
         grp.add(church);
 
@@ -217,11 +215,9 @@
 
       } else if (id === "garni") {
         // Volcanic basalt cliff promontory & vast Azat River Canyon below
-        const plateau = new T.Mesh(new T.Plane(64, 68).rotateX(-Math.PI / 2), new T.StdMat({
-          color: 0xffffff, map: makeStoneTex("#948c80", "#69625a", 14, 14), roughness: 0.88
-        }));
+        const plateau = new T.Mesh(new T.Plane(64, 68).rotateX(-Math.PI / 2), loadPBR("real_4k/travertine", 14, 14, 0.86, 0xd4cbc0, 1.8));
         plateau.receiveShadow = true; grp.add(plateau);
-        const cliffBase = new T.Mesh(new T.Box(64, 24, 68), new T.StdMat({ color: 0x5c5752, roughness: 0.92 }));
+        const cliffBase = new T.Mesh(new T.Box(64, 24, 68), loadPBR("real_4k/basalt_garni", 10, 4, 0.90, 0x99938e, 2.0));
         cliffBase.position.y = -12.05; grp.add(cliffBase);
         const gorgeFloor = new T.Mesh(new T.Plane(2600, 2600).rotateX(-Math.PI / 2), new T.StdMat({ color: 0x546144, roughness: 0.95 }));
         gorgeFloor.position.y = -24; grp.add(gorgeFloor);
@@ -235,7 +231,7 @@
         }
 
         // Symphony of Stones hexagonal basalt cliff columns around the promontory!
-        const basaltMat = new T.StdMat({ color: 0x504d4b, roughness: 0.86 });
+        const basaltMat = loadPBR("real_4k/basalt_garni", 2, 6, 0.84, 0xb8b2ac, 2.2);
         for (let i = -9; i <= 9; i++) {
           const col = new T.Mesh(new T.Cyl(1.4, 1.5, 28 + (Math.abs(i) % 3) * 3, 6), basaltMat);
           col.position.set(i * 3.2, -13, -34 - Math.abs(i) * 0.4);
@@ -243,8 +239,9 @@
         }
         for (const [cx, cz] of [[-19, 14], [19, 12], [-21, -8], [21, -10]]) grp.add(makeCypress(cx, cz, 1.0));
 
-        // Authentic 1st-Century Greco-Armenian Temple of Garni (Basalt Podium + Grand Steps + 24 Ionic Columns!)
-        const templeStone = new T.StdMat({ color: 0x7c7670, roughness: 0.76 });
+        // Authentic 1st-Century Greco-Armenian Temple of Garni (Normal-Mapped Carved Basalt + Ionic Capitals & Bases!)
+        const templeStone = loadPBR("real_4k/basalt_garni", 4, 3, 0.78, 0xdad5cf, 2.1);
+        const colStone = loadPBR("real_4k/basalt_garni", 2, 4, 0.74, 0xe2ddd6, 2.0);
         const podium = new T.Mesh(new T.Box(12.2, 2.4, 16.4), templeStone);
         podium.position.set(0, 1.2, -6); podium.castShadow = podium.receiveShadow = true; grp.add(podium);
         for (let s = 0; s < 7; s++) {
@@ -252,7 +249,8 @@
           st.position.set(0, 0.17 + s * 0.34, 5.2 - s * 0.48);
           grp.add(st);
         }
-        const colGeo = new T.Cyl(0.32, 0.37, 6.6, 12);
+        const colGeo = new T.Cyl(0.32, 0.37, 6.4, 16);
+        const capGeo = new T.Box(0.95, 0.28, 0.95);
         const colPositions = [];
         for (let i = 0; i < 6; i++) {
           const cx = -4.8 + i * 1.92;
@@ -263,34 +261,41 @@
           colPositions.push([-4.8, cz], [4.8, cz]);
         }
         for (const [cx, cz] of colPositions) {
-          const col = new T.Mesh(colGeo, templeStone);
+          const col = new T.Mesh(colGeo, colStone);
           col.position.set(cx, 5.7, cz); col.castShadow = true; grp.add(col);
+          const base = new T.Mesh(capGeo, templeStone);
+          base.position.set(cx, 2.54, cz); grp.add(base);
+          const cap = new T.Mesh(capGeo, templeStone);
+          cap.position.set(cx, 8.84, cz); grp.add(cap);
         }
-        const cella = new T.Mesh(new T.Box(6.8, 6.4, 10.6), new T.StdMat({ color: 0x5c5753, roughness: 0.84 }));
+        const cella = new T.Mesh(new T.Box(6.8, 6.4, 10.6), loadPBR("real_4k/basalt_garni", 3, 2, 0.85, 0xa8a29c, 2.1));
         cella.position.set(0, 5.6, -6); grp.add(cella);
-        const architrave = new T.Mesh(new T.Box(12.6, 1.35, 16.8), templeStone);
-        architrave.position.set(0, 9.5, -6); architrave.castShadow = true; grp.add(architrave);
-        const roofPeak = new T.Mesh(new T.Cyl(0.2, 6.8, 2.8, 4).rotateY(Math.PI / 4), templeStone);
+        const architrave = new T.Mesh(new T.Box(12.8, 1.35, 17.0), templeStone);
+        architrave.position.set(0, 9.6, -6); architrave.castShadow = true; grp.add(architrave);
+        const roofPeak = new T.Mesh(new T.Cyl(0.2, 6.9, 2.8, 4).rotateY(Math.PI / 4), templeStone);
         roofPeak.scale.set(1.0, 1.0, 1.32);
-        roofPeak.position.set(0, 11.4, -6); grp.add(roofPeak);
+        roofPeak.position.set(0, 11.5, -6); grp.add(roofPeak);
 
       } else if (id === "sevan") {
-        // Vast shimmering turquoise Lake Sevan + emerald grassy Sevanavank peninsula!
+        // Vast shimmering normal-mapped turquoise Lake Sevan + emerald grassy Sevanavank peninsula!
+        const wNorm = T.TexLoader ? T.TexLoader.load("real_4k/water_ripples_n.jpg") : null;
+        if (wNorm) { wNorm.wrapS = wNorm.wrapT = 1000; wNorm.repeat.set(90, 90); wNorm.anisotropy = 16; }
         const waterMat = new T.StdMat({
-          color: 0x16809e, roughness: 0.05, metalness: 0.28, envMapIntensity: 2.8
+          color: 0x16809e, normalMap: wNorm, normalScale: new T.Vec2(0.55, 0.55),
+          roughness: 0.06, metalness: 0.30, envMapIntensity: 3.0
         });
         sevanWater = new T.Mesh(new T.Plane(2400, 2400).rotateX(-Math.PI / 2), waterMat);
         sevanWater.position.y = -2.2; grp.add(sevanWater);
 
         const hill = new T.Mesh(new T.Cyl(34, 52, 3.2, 28), new T.StdMat({ color: 0x5c7c48, roughness: 0.92 }));
         hill.position.y = -1.6; hill.receiveShadow = true; grp.add(hill);
-        const path = new T.Mesh(new T.Plane(10, 42).rotateX(-Math.PI / 2), new T.StdMat({ color: 0x9c968b, roughness: 0.85 }));
+        const path = new T.Mesh(new T.Plane(10, 42).rotateX(-Math.PI / 2), loadPBR("real_4k/travertine", 3, 12, 0.85, 0xdcd5ca, 1.8));
         path.position.set(0, 0.04, 4); path.receiveShadow = true; grp.add(path);
 
-        // Twin 9th-Century Black-Tuff Sevanavank Churches + cypresses!
-        const c1 = buildArmenianChurch(0x464146, 0x2c282e, 0.85);
+        // Twin 9th-Century Black-Tuff Sevanavank Churches with real normal-mapped volcanic basalt!
+        const c1 = buildArmenianChurch("real_4k/tuff_black", 0x3b363c, 0.85);
         c1.position.set(-7.5, 0, -9); c1.rotation.y = 0.22; grp.add(c1);
-        const c2 = buildArmenianChurch(0x524c50, 0x332e33, 0.74);
+        const c2 = buildArmenianChurch("real_4k/tuff_black", 0x454045, 0.74);
         c2.position.set(8.2, 0, -5); c2.rotation.y = -0.18; grp.add(c2);
         for (const [cx, cz] of [[-16, 4], [17, 2], [-18, -12], [16, -13]]) grp.add(makeCypress(cx, cz, 0.95));
 

@@ -293,21 +293,23 @@
         scene.add(doorGrp);
         venueMarkers.push({ v, grp: doorGrp });
 
-        // Build full 3D Interior Room at (v.roomX, 0, v.roomZ)
+        // Build full 3D Interior Room with REAL photographic stone & oak wood PBR normal maps!
         const room = new T.Group();
         room.position.set(v.roomX, 0, v.roomZ);
 
-        const wallMat = new T.StdMat({
-          color: v.id === "malkhas_jazz" ? 0x241720 : v.id === "khorovats_tavern" ? 0x8a5646 : 0x5c3c31,
-          roughness: 0.85
-        });
-        const floorMat = new T.StdMat({
-          color: v.id === "malkhas_jazz" ? 0x2a1b17 : 0x4a3326,
-          roughness: 0.35, metalness: 0.08
-        });
-        const woodMat = new T.StdMat({ color: 0x4e2d1a, roughness: 0.55 });
-        const goldMat = new T.StdMat({ color: 0xd9a24c, roughness: 0.25, metalness: 0.82 });
-        const darkMat = new T.StdMat({ color: 0x161418, roughness: 0.28, metalness: 0.35 });
+        const ld = T.TexLoader;
+        const makeVenuePBR = (prefix, rx, ry, tint, rough, met = 0.05, ns = 0.72) => {
+          if (!ld) return new T.StdMat({ color: tint, roughness: rough, metalness: met });
+          const map = ld.load(prefix + "_c.jpg"); map.colorSpace = T.SRGB; map.wrapS = map.wrapT = 1000; map.repeat.set(rx, ry); map.anisotropy = 16;
+          const nrm = ld.load(prefix + "_n.jpg"); nrm.wrapS = nrm.wrapT = 1000; nrm.repeat.set(rx, ry); nrm.anisotropy = 16;
+          return new T.StdMat({ color: tint, map, normalMap: nrm, normalScale: new T.Vec2(ns, ns), roughness: rough, metalness: met });
+        };
+
+        const wallMat = makeVenuePBR("real_4k/tuff_pink", 4, 2, v.id === "malkhas_jazz" ? 0x614454 : v.id === "khorovats_tavern" ? 0xe0b4a2 : 0xb88b7a, 0.84, 0.04, 0.62);
+        const floorMat = makeVenuePBR("real/wood", 5, 5, v.id === "malkhas_jazz" ? 0x6e544a : 0x997862, 0.36, 0.08, 0.85);
+        const woodMat = makeVenuePBR("real/wood", 2, 1, 0x8a5d42, 0.48, 0.05, 0.85);
+        const goldMat = new T.StdMat({ color: 0xd9a24c, roughness: 0.22, metalness: 0.85 });
+        const darkMat = new T.StdMat({ color: 0x161418, roughness: 0.24, metalness: 0.42 });
 
         // Floor, ceiling, 4 walls (14m x 5m x 14m)
         const floor = new T.Mesh(new T.Plane(14, 14).rotateX(-Math.PI / 2), floorMat);

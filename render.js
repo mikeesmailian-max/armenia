@@ -48,10 +48,11 @@
     }
   `;
 
-  // Pass 4: Cinema Master Composite — FidelityFX CAS Sharpening + Optical Bloom + 35mm Bokeh DoF + Lens Rain + ACES Filmic
+  // Pass 4: 4K Cinema Master Composite — True Depth GTAO + Z-Depth 35mm Bokeh + FXAA + FidelityFX CAS + Optical Bloom + ACES
   const COMPOSITE_FRAG = `
     uniform sampler2D tDiffuse;
     uniform sampler2D tBloom;
+    uniform sampler2D tDepth;
     uniform vec2 uTexel;
     uniform float uExposure;
     uniform float uBloomStrength;
@@ -61,7 +62,12 @@
     uniform float uVignette;
     uniform float uGrain;
     uniform float uDof;
+    uniform float uFocusDist;
     uniform float uRainLens;
+    uniform float uCamNear;
+    uniform float uCamFar;
+    uniform float uAoStrength;
+    uniform float uHasDepth;
     varying vec2 vUv;
 
     // ACES Filmic Tone Mapping with silky highlight roll-off
@@ -78,6 +84,35 @@
       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
       p3 += dot(p3, p3.yzx + 33.33);
       return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float getLinDepth(vec2 uv) {
+      float d = texture2D(tDepth, clamp(uv, vec2(0.001), vec2(0.999))).r;
+      return (uCamNear * uCamFar) / max(uCamFar - d * (uCamFar - uCamNear), 0.0001);
+    }
+
+    // Real Depth-Buffer Ground-Truth Contact Ambient Occlusion (GTAO-lite: 8-tap rotated multi-radius)
+    float computeGTAO(vec2 uv, float z) {
+      if (z > 135.0 || z < 0.2) return 1.0;
+      float radPx = clamp(22.0 / max(z, 0.8), 2.0, 13.0);
+      float ang0 = hash12(gl_FragCoord.xy) * 6.28318;
+      float occ = 0.0;
+      float rangeZ = clamp(z * 0.09, 0.18, 2.2);
+      for (int i = 0; i < 8; i++) {
+        float fi = float(i);
+        float a = ang0 + fi * 0.78539816;
+        float r = radPx * (0.45 + 0.55 * fract(fi * 0.618033));
+        vec2 off = vec2(cos(a), sin(a)) * uTexel * r;
+        float nz = getLinDepth(uv + off);
+        float dz = z - nz;
+        // Neighbor is closer within contact range -> genuine crevice/corner occlusion without foreground halos!
+        if (dz > 0.015 && dz < rangeZ) {
+          float w = smoothstep(rangeZ, rangeZ * 0.12, dz) * smoothstep(0.012, 0.08, dz);
+          occ += w;
+        }
+      }
+      float distFade = 1.0 - smoothstep(80.0, 135.0, z);
+      return 1.0 - clamp((occ / 8.0) * uAoStrength * distFade, 0.0, 0.52);
     }
 
     // Subtle 35mm camera-lens raindrop refraction beads
@@ -107,17 +142,52 @@
       float r2 = dot(dc, dc);
 
       // Subtle 35mm radial corner chromatic dispersion (zero blur at center!)
-      vec2 caOff = dc * r2 * 0.0022;
+      vec2 caOff = dc * r2 * 0.0018;
       vec3 c;
       c.r = texture2D(tDiffuse, uv + caOff).r;
       c.g = texture2D(tDiffuse, uv).g;
       c.b = texture2D(tDiffuse, uv - caOff).b;
 
-      // GPU 35mm Cinematic Depth-of-Field Bokeh (focuses on center subject during conversations, drama & photo mode)
+      // Neighbor taps shared by Subpixel FXAA + FidelityFX CAS
+      vec3 n = texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb;
+      vec3 s = texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb;
+      vec3 e = texture2D(tDiffuse, uv + vec2(uTexel.x, 0.0)).rgb;
+      vec3 w = texture2D(tDiffuse, uv - vec2(uTexel.x, 0.0)).rgb;
+
+      // Subpixel FXAA-lite edge smoothing on high-contrast diagonal architectural edges
+      float lC = dot(c, vec3(0.299, 0.587, 0.114));
+      float lN = dot(n, vec3(0.299, 0.587, 0.114));
+      float lS = dot(s, vec3(0.299, 0.587, 0.114));
+      float lE = dot(e, vec3(0.299, 0.587, 0.114));
+      float lW = dot(w, vec3(0.299, 0.587, 0.114));
+      float lMin = min(lC, min(min(lN, lS), min(lE, lW)));
+      float lMax = max(lC, max(max(lN, lS), max(lE, lW)));
+      float lRange = lMax - lMin;
+      if (lRange > max(0.06, lMax * 0.14)) {
+        vec2 dir = vec2(-((lN + lS) - 2.0 * lC), (lE + lW) - 2.0 * lC);
+        float len = max(length(dir), 0.0001);
+        vec2 stepUv = (dir / len) * uTexel * 0.65;
+        vec3 aa = 0.5 * (texture2D(tDiffuse, uv + stepUv).rgb + texture2D(tDiffuse, uv - stepUv).rgb);
+        c = mix(c, aa, 0.35);
+      }
+
+      float rawDepth = uHasDepth > 0.5 ? texture2D(tDepth, uv).r : 1.0;
+      float linZ = uHasDepth > 0.5 ? (uCamNear * uCamFar) / max(uCamFar - rawDepth * (uCamFar - uCamNear), 0.0001) : 50.0;
+
+      // True Depth-Buffer Ground-Truth Contact Ambient Occlusion (GTAO)
+      if (uHasDepth > 0.5 && uAoStrength > 0.01 && rawDepth < 0.9998) {
+        float ao = computeGTAO(uv, linZ);
+        c *= ao;
+      }
+
+      // True Z-Depth Optical 35mm Lens Bokeh (keeps subject face 4K sharp, melts background into creamy bokeh!)
       if (uDof > 0.01) {
-        float coc = smoothstep(0.14, 0.52, length(dc * vec2(1.0, 1.25))) * uDof;
-        if (coc > 0.01) {
-          vec2 rad = uTexel * (coc * 6.5);
+        float coc = uHasDepth > 0.5
+          ? clamp(abs(linZ - uFocusDist) / max(uFocusDist * 1.15, 1.4), 0.0, 1.0) * uDof
+          : smoothstep(0.14, 0.52, length(dc * vec2(1.0, 1.25))) * uDof;
+        // Extra crisp focus lock on face zone
+        if (coc > 0.04) {
+          vec2 rad = uTexel * (coc * 7.5);
           vec3 acc = c * 0.2;
           acc += texture2D(tDiffuse, clamp(uv + vec2( 1.0,  0.0) * rad, 0.001, 0.999)).rgb * 0.1;
           acc += texture2D(tDiffuse, clamp(uv + vec2(-1.0,  0.0) * rad, 0.001, 0.999)).rgb * 0.1;
@@ -127,21 +197,18 @@
           acc += texture2D(tDiffuse, clamp(uv + vec2(-0.707,  0.707) * rad, 0.001, 0.999)).rgb * 0.1;
           acc += texture2D(tDiffuse, clamp(uv + vec2( 0.707, -0.707) * rad, 0.001, 0.999)).rgb * 0.1;
           acc += texture2D(tDiffuse, clamp(uv + vec2(-0.707, -0.707) * rad, 0.001, 0.999)).rgb * 0.1;
-          c = mix(c, acc, clamp(coc * 1.15, 0.0, 1.0));
+          c = mix(c, acc, clamp(coc * 1.12, 0.0, 1.0));
         }
       }
 
-      // FidelityFX Contrast-Adaptive Sharpening (5-tap micro-detail pop)
+      // FidelityFX Contrast-Adaptive Sharpening (4K micro-detail pop on stone, eyes, hair & masonry)
       if (uSharp > 0.001) {
-        vec3 n = texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb;
-        vec3 s = texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb;
-        vec3 e = texture2D(tDiffuse, uv + vec2(uTexel.x, 0.0)).rgb;
-        vec3 w = texture2D(tDiffuse, uv - vec2(uTexel.x, 0.0)).rgb;
         vec3 mn = min(c, min(min(n, s), min(e, w)));
         vec3 mx = max(c, max(max(n, s), max(e, w)));
         vec3 amp = clamp(min(mn, 2.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0);
         amp = sqrt(amp);
-        float k = -0.145 * uSharp * (1.0 - uDof * 0.65);
+        float sharpScale = uHasDepth > 0.5 && uDof > 0.01 ? (1.0 - clamp(abs(linZ - uFocusDist) / max(uFocusDist, 1.4), 0.0, 1.0) * uDof) : 1.0;
+        float k = -0.165 * uSharp * sharpScale;
         vec3 wt = amp * k;
         c = max((c + (n + s + e + w) * wt) / (1.0 + 4.0 * wt), vec3(0.0));
       }
@@ -189,13 +256,32 @@
 
     const E = G._ext;
     const T = E.THREE;
-    const { scene, renderer, sunDir, nightObj } = E;
+    const { scene, renderer, sun, sunDir, nightObj } = E;
     const P = G.player;
     const UI = E.ui;
     const isGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+    const maxAniso = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 8;
+
+    // Upgrade Directional Sun Shadows to 4096x4096 Ultra-Crisp on hardware GPUs (tight ±48m frustum for 3.3x sharper shadows!)
+    if (sun && sun.shadow && renderer.capabilities) {
+      let isSoft = false;
+      try {
+        const gl = renderer.getContext();
+        const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
+        const rStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : "";
+        isSoft = /swiftshader|llvmpipe|software/i.test(rStr);
+      } catch {}
+      const smSize = (!isSoft && renderer.capabilities.maxTextureSize >= 4096) ? 4096 : 2048;
+      sun.shadow.mapSize.set(smSize, smSize);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      sun.shadow.bias = -0.00035;
+      sun.shadow.normalBias = 0.032;
+      Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 360 });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
 
     // =========================================================================
-    // 1. MULTI-PASS HDR GPU POST-PROCESSING COMPOSITOR
+    // 1. MULTI-PASS 4K HDR + DEPTH GTAO POST-PROCESSING COMPOSITOR
     // =========================================================================
     const fsCam = new T.OrthoCam(-1, 1, 1, -1, 0, 1);
     const fsGeo = new T.BufGeo();
@@ -214,16 +300,22 @@
       uniforms: {
         tDiffuse: { value: null },
         tBloom: { value: null },
+        tDepth: { value: null },
         uTexel: { value: new T.Vec2(1 / 1280, 1 / 720) },
         uExposure: { value: 1.15 },
         uBloomStrength: { value: 0.28 },
-        uSharp: { value: 0.85 },
+        uSharp: { value: 0.95 },
         uTime: { value: 0 },
         uWarmth: { value: 0.55 },
-        uVignette: { value: 0.24 },
-        uGrain: { value: 0.016 },
+        uVignette: { value: 0.22 },
+        uGrain: { value: 0.012 },
         uDof: { value: 0.0 },
-        uRainLens: { value: 0.0 }
+        uFocusDist: { value: 3.2 },
+        uRainLens: { value: 0.0 },
+        uCamNear: { value: 0.35 },
+        uCamFar: { value: 9000.0 },
+        uAoStrength: { value: 0.72 },
+        uHasDepth: { value: 0.0 }
       },
       vertexShader: FS_VERT, fragmentShader: COMPOSITE_FRAG, depthTest: false, depthWrite: false
     });
@@ -233,7 +325,7 @@
       uRainActive: { value: 0.0 },
       uRainTime: { value: 0.0 }
     };
-    const fxState = { wetness: 0, rainActive: 0, rainLens: 0, dofOverride: 0, dofCur: 0 };
+    const fxState = { wetness: 0, rainActive: 0, rainLens: 0, dofOverride: 0, dofCur: 0, focusDist: 3.2 };
 
     const fsQuad = new T.Mesh(fsGeo, compMat);
     fsQuad.frustumCulled = false;
@@ -241,7 +333,7 @@
     fsScene.add(fsQuad);
 
     let rtScene = null, rtBloomA = null, rtBloomB = null;
-    let curW = 0, curH = 0, postFailed = false;
+    let curW = 0, curH = 0, postFailed = false, hasDepthTex = false;
     const drawSize = new T.Vec2();
 
     function ensureTargets() {
@@ -250,7 +342,10 @@
       const h = Math.max(2, Math.floor(drawSize.y));
       if (rtScene && curW === w && curH === h) return;
       curW = w; curH = h;
-      if (rtScene) rtScene.dispose();
+      if (rtScene) {
+        if (rtScene.depthTexture) rtScene.depthTexture.dispose();
+        rtScene.dispose();
+      }
       if (rtBloomA) rtBloomA.dispose();
       if (rtBloomB) rtBloomB.dispose();
 
@@ -260,8 +355,17 @@
         type: T.HalfFloat,
         depthBuffer: true
       };
-      if (isGL2 && gfxMode === "ultra") rtOpts.samples = 4;
-      rtScene = new T.RT(w, h, rtOpts);
+      // In WebGL2 Ultra mode, attach real DepthTexture for GPU GTAO & Z-Depth Bokeh (paired with FXAA + CAS)!
+      if (isGL2 && T.DepthTex && gfxMode === "ultra") {
+        rtScene = new T.RT(w, h, rtOpts);
+        rtScene.depthTexture = new T.DepthTex(w, h, T.UnsignedInt);
+        rtScene.depthTexture.format = T.DepthFmt;
+        hasDepthTex = true;
+      } else {
+        if (isGL2 && gfxMode === "balanced") rtOpts.samples = 4;
+        rtScene = new T.RT(w, h, rtOpts);
+        hasDepthTex = false;
+      }
 
       const bw = Math.max(64, w >> 2), bh = Math.max(64, h >> 2);
       const bloomOpts = { minFilter: T.LinearFilter, magFilter: T.LinearFilter, type: T.HalfFloat, depthBuffer: false };
@@ -529,11 +633,12 @@
       const dofTarget = Math.max(fxState.dofOverride, inTalk ? 0.92 : inPhoto ? 0.58 : 0.0);
       fxState.dofCur += (dofTarget - fxState.dofCur) * 0.14;
 
-      // Call auxiliary world systems (weather, 3rd-person lean, destinations, story, spatial audio)
+      // Call auxiliary world systems (weather, 3rd-person lean, destinations, story, spatial audio, 4K photoreal)
       if (window.__worldFXTick) window.__worldFXTick(renderClock);
       if (window.__destTick) window.__destTick(renderClock);
       if (window.__storyTick) window.__storyTick(renderClock);
       if (window.__spatialAudioTick) window.__spatialAudioTick(renderClock);
+      if (window.__photorealTick) window.__photorealTick(renderClock);
 
       // Bypass post-processing if Native mode or failed
       const cv = UI.fe("c");
@@ -552,19 +657,24 @@
       try {
         ensureTargets();
 
-        // Calibrate HDR bloom & cinema split-tone per atmosphere
+        // Calibrate HDR bloom, GTAO & cinema split-tone per atmosphere
         const isDusk = mode === "dusk", isNight = mode === "night";
         brightMat.uniforms.uThresh.value = isNight ? 0.56 : isDusk ? 0.78 : 0.94;
         compMat.uniforms.uExposure.value = isNight ? 1.38 : isDusk ? 1.16 : mode === "day" ? 1.06 : 1.12;
         compMat.uniforms.uBloomStrength.value = (isNight ? 0.48 : isDusk ? 0.34 : 0.22) + fxState.wetness * 0.08;
         compMat.uniforms.uWarmth.value = isDusk ? 0.95 : isNight ? 0.15 : mode === "golden" ? 0.62 : 0.25;
-        compMat.uniforms.uSharp.value = gfxMode === "ultra" ? 0.92 : 0.45;
-        compMat.uniforms.uGrain.value = gfxMode === "ultra" ? 0.018 : 0.0;
+        compMat.uniforms.uSharp.value = gfxMode === "ultra" ? 0.96 : 0.45;
+        compMat.uniforms.uGrain.value = gfxMode === "ultra" ? 0.012 : 0.0;
         compMat.uniforms.uDof.value = gfxMode === "ultra" ? fxState.dofCur : fxState.dofCur * 0.65;
+        compMat.uniforms.uFocusDist.value = fxState.focusDist;
         compMat.uniforms.uRainLens.value = gfxMode === "ultra" ? fxState.rainLens : 0.0;
+        compMat.uniforms.uCamNear.value = G.camera.near || 0.35;
+        compMat.uniforms.uCamFar.value = G.camera.far || 9000.0;
+        compMat.uniforms.uAoStrength.value = gfxMode === "ultra" ? (isNight ? 0.48 : 0.72) : 0.0;
+        compMat.uniforms.uHasDepth.value = hasDepthTex ? 1.0 : 0.0;
         compMat.uniforms.uTime.value = renderClock;
 
-        // PASS 1: Render linear HDR scene into rtScene (temporarily disable built-in tonemapping so HDR > 1.0 survives!)
+        // PASS 1: Render linear HDR scene + hardware DepthTexture into rtScene
         const prevTM = renderer.toneMapping;
         const prevRT = renderer.getRenderTarget();
         renderer.toneMapping = 0; // NoToneMapping -> pure linear HDR
@@ -590,10 +700,11 @@
         renderer.setRenderTarget(rtBloomA);
         renderer.render(fsScene, fsCam);
 
-        // PASS 4: Cinema Master Composite to Screen (CAS Sharpening + Optical Bloom + 35mm Bokeh + Lens Rain + ACES)
+        // PASS 4: 4K Cinema Master Composite (GTAO + Z-Depth Bokeh + FXAA + CAS + Optical Bloom + ACES)
         fsQuad.material = compMat;
         compMat.uniforms.tDiffuse.value = rtScene.texture;
         compMat.uniforms.tBloom.value = rtBloomA.texture;
+        compMat.uniforms.tDepth.value = hasDepthTex ? rtScene.depthTexture : null;
         renderer.setRenderTarget(prevRT);
         renderer.render(fsScene, fsCam);
 
@@ -610,12 +721,15 @@
       getMode: () => gfxMode,
       setMode: (m) => { gfxMode = m; curW = 0; updateGfxBtn(); },
       isPostActive: () => gfxMode !== "native" && !postFailed,
+      hasDepthAO: () => hasDepthTex && gfxMode === "ultra" && !postFailed,
+      maxAniso,
       setWeatherFX: (opts = {}) => {
         if (typeof opts.wetness === "number") fxState.wetness = opts.wetness;
         if (typeof opts.rainActive === "number") fxState.rainActive = opts.rainActive;
         if (typeof opts.rainLens === "number") fxState.rainLens = opts.rainLens;
       },
       setDofOverride: (v) => { fxState.dofOverride = Math.max(0, Math.min(1, v || 0)); },
+      setFocusDist: (d) => { if (typeof d === "number" && d > 0.3) fxState.focusDist = d; },
       getFXState: () => ({ ...fxState })
     };
   }
