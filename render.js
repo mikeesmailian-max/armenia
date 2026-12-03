@@ -541,6 +541,7 @@
       if (window.__spatialAudioTick) window.__spatialAudioTick(renderClock);
       if (window.__photorealTick) window.__photorealTick(renderClock);
       if (window.__restaurantTick) window.__restaurantTick(renderClock);
+      if (window.__streetLifeTick) window.__streetLifeTick(renderClock);
 
       // Bypass post-processing if Native mode or failed
       const cv = UI.fe("c");
