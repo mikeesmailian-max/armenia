@@ -305,6 +305,7 @@
       G.camera.lookAt(lookGoal);
       G.camera.fov += (36 - G.camera.fov) * Math.min(1, dt * 8); // True 85mm portrait prime FOV!
       G.camera.updateProjectionMatrix();
+      G.camera.updateMatrixWorld(true);
 
       // Editorial warm key light slightly above and off-axis from the face -> crisp eye catchlight!
       faceKeyLight.position.set(

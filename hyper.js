@@ -1503,19 +1503,13 @@
       const pullRate = targetU < smoothDist ? 18 : 6.5;
       smoothDist += (targetU - smoothDist) * Math.min(1, dt * pullRate);
 
-      // Subtle natural footstep head-bob & breathing when on foot at street level
+      // Gentle vertical walk feel only when moving (zero idle wobble or horizontal shake so store text never vibrates!)
       let bobY = 0, bobX = 0;
-      if (!t.car && !C.Fi() && desiredDist < 12) {
-        if (speed > 0.35) {
-          const freq = speed > 4.2 ? 11.2 : 7.6;
-          bobPhase += dt * freq;
-          const amp = speed > 4.2 ? 0.042 : 0.022;
-          bobY = Math.abs(Math.sin(bobPhase)) * amp;
-          bobX = Math.cos(bobPhase * 0.5) * amp * 0.65;
-        } else {
-          bobPhase += dt * 1.6;
-          bobY = Math.sin(bobPhase) * 0.008;
-        }
+      if (!t.car && !C.Fi() && desiredDist < 12 && speed > 0.45) {
+        const freq = speed > 4.2 ? 10.5 : 7.2;
+        bobPhase += dt * freq;
+        const amp = speed > 4.2 ? 0.016 : 0.008;
+        bobY = Math.abs(Math.sin(bobPhase)) * amp;
       }
 
       let destX = fx + rightX * (shoulderOff + bobX) - sinY * smoothDist * cosP;
@@ -1585,6 +1579,8 @@
         cam.far = far;
         cam.updateProjectionMatrix();
       }
+      // Keep matrixWorld synced before RS()/kw() project store labels -> zero 1-frame lag/vibration!
+      cam.updateMatrixWorld(true);
 
       // Atmospheric perspective fog & sky positioning
       if (scene.fog) {
