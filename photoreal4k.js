@@ -266,6 +266,8 @@
         talkBlend = Math.max(0, talkBlend - dt * 5);
         faceCamInit = false;
         faceKeyLight.intensity = 0;
+        R.setDofOverride(0);
+        if (savedFov) { G.camera.fov = savedFov; G.camera.updateProjectionMatrix(); savedFov = null; }
         return;
       }
 
