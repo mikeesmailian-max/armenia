@@ -542,6 +542,13 @@
       if (window.__photorealTick) window.__photorealTick(renderClock);
       if (window.__restaurantTick) window.__restaurantTick(renderClock);
       if (window.__streetLifeTick) window.__streetLifeTick(renderClock);
+      if (window.__cinemaStudioTick) window.__cinemaStudioTick();
+
+      // Hand off to 4K Progressive GPU Ray-Tracer when active (zero overhead when off!)
+      if (window.__cinemaRaytraceRender && window.__cinemaRaytraceRender()) {
+        if (filmEl) filmEl.style.opacity = "0";
+        return;
+      }
 
       // Bypass post-processing if Native mode or failed
       const cv = UI.fe("c");
