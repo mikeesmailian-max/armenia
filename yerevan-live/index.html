@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yerevan Live</title>
+<meta name="claude:search" content="A live, zoomable satellite view of Yerevan, Armenia. Zoom from the whole country down to street level and watch people walking, chatting and driving through the real city, then switch between 1996 and today. It looks like a drone livestream over a satellite map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Armenian:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a quiet broadcast feed, the city is the star, UI stays out of the way
+   IDEA: a drone camera's live feed over Yerevan, with the operator's overlay
+   PICTURE: the full-screen satellite city itself, alive with people and traffic
+   COLOUR and TYPE: smoked-glass panels, white text, apricot accent #ff9a3c, live red; Noto Sans Armenian
+   LAYOUT: map fills the screen; title top-left, era switch top-right, person card bottom-left, zoom bottom-right */
+:root{color-scheme:dark;--g:rgba(14,16,18,.62);--ink:#f4f1ec;--mut:#b9b3aa;--acc:#ff9a3c;--live:#ff3b30}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#9fb3c4;color:var(--ink);font:15px/1.45 "Noto Sans Armenian",system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;transition:filter .8s}
+body.y96 #c{filter:sepia(.38) saturate(.72) contrast(1.06) brightness(.96) hue-rotate(-6deg)}
+#grain{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .8s;mix-blend-mode:overlay}
+body.y96 #grain{opacity:.32}
+.p{position:fixed;background:var(--g);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);border-radius:14px}
+#top{top:14px;left:14px;padding:10px 14px 10px 12px;display:flex;gap:12px;align-items:center}
+#top h1{margin:0;font-size:19px;font-weight:800;letter-spacing:.2px;line-height:1.1}
+#top small{display:block;color:var(--mut);font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--live);box-shadow:0 0 0 0 rgba(255,59,48,.7);animation:pulse 1.8s infinite;flex:none}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(255,59,48,0)}100%{box-shadow:0 0 0 0 rgba(255,59,48,0)}}
+#era{top:14px;right:14px;padding:4px;display:flex;gap:4px}
+#era button,.btn{font:inherit;font-weight:600;color:var(--ink);background:transparent;border:0;border-radius:10px;min-height:40px;padding:0 16px;cursor:pointer}
+#era button[aria-pressed=true]{background:var(--acc);color:#1b1206}
+button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#zoom{right:14px;bottom:18px;display:flex;flex-direction:column;padding:4px;gap:2px}
+#zoom button{width:44px;height:44px;font-size:22px;font-weight:600;color:var(--ink);background:none;border:0;border-radius:10px;cursor:pointer}
+#zoom button:hover,.btn:hover{background:rgba(255,255,255,.1)}
+#go{top:76px;right:14px;padding:4px}
+#go select{font:inherit;color:var(--ink);background:transparent;border:0;min-height:40px;padding:0 10px;max-width:60vw}
+#go option{color:#111}
+#card{left:14px;bottom:18px;width:min(340px,calc(100vw - 92px));padding:14px 16px;display:none}
+#card.on{display:block}
+#card h2{margin:0 0 2px;font-size:18px}
+#card .what{color:var(--ink);margin:6px 0 10px}
+#card .meta{color:var(--mut);font-size:13px}
+#card .row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{background:rgba(255,255,255,.1);padding:0 14px}
+.btn.on{background:var(--acc);color:#1b1206}
+#hint{left:50%;transform:translateX(-50%);bottom:18px;padding:8px 14px;color:var(--mut);font-size:13px;white-space:nowrap;transition:opacity .6s}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lb{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-weight:600;font-size:13px;text-shadow:0 1px 3px #000,0 0 8px rgba(0,0,0,.6)}
+.lb.place{font-size:15px;font-weight:800;transform:translate(-50%,-50%)}
+.lb.place i{display:block;font-style:normal;font-weight:400;font-size:12px;text-align:center;opacity:.85}
+.lb.me{background:var(--acc);color:#1b1206;text-shadow:none;padding:2px 8px;border-radius:9px}
+.lb.me::after,.lb.sel::after{content:"";position:absolute;left:50%;top:100%;border:5px solid transparent;border-top-color:var(--acc);transform:translateX(-50%)}
+.lb.sel{background:#fff;color:#111;text-shadow:none;padding:2px 8px;border-radius:9px}
+.lb.sel::after{border-top-color:#fff}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#0f1214;z-index:9;transition:opacity .8s}
+#load div{width:min(360px,80vw)}
+#load h1{font-size:30px;margin:0 0 6px;font-weight:800}
+#load p{color:var(--mut);margin:0 0 14px}
+#bar{height:4px;background:#2a2e31;border-radius:3px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#att{position:fixed;right:70px;bottom:4px;font-size:10px;color:rgba(255,255,255,.7);text-shadow:0 1px 2px #000}
+@media(max-width:600px){#top h1{font-size:16px}#top small{font-size:12px}#go{top:auto;bottom:18px;right:70px}#hint{display:none}#card{bottom:74px;width:calc(100vw - 28px)}#era button{padding:0 11px}}
+@media(prefers-reduced-motion:reduce){.dot{animation:none}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="load"><div><h1>Yerevan Live</h1><p id="lmsg">Loading the city…</p><div id="bar"><i></i></div></div></div>
+<canvas id="c"></canvas>
+<canvas id="grain"></canvas>
+<div id="labels"></div>
+<div class="p" id="top"><span class="dot" aria-hidden="true"></span><div><h1>Yerevan Live</h1><small id="clock">Yerevan</small></div></div>
+<div class="p" id="era" role="group" aria-label="Era"><button id="e96" aria-pressed="false">1996</button><button id="eNow" aria-pressed="true">Today</button></div>
+<div class="p" id="go"><select id="jump" aria-label="Go to a place"><option value="">Go to…</option></select></div>
+<div class="p" id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zme" aria-label="Find me" title="Find me" style="font-size:15px">Me</button></div>
+<div class="p" id="card" aria-live="polite"><h2 id="cn"></h2><div class="meta" id="cm"></div><div class="what" id="cw"></div><div class="row"><button class="btn" id="cf">Follow</button><button class="btn" id="cx">Close</button></div></div>
+<div class="p" id="hint">Scroll to zoom · drag to move · right-drag to tilt and turn · click anyone</div>
+<div id="att">Map data © OpenStreetMap contributors</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
