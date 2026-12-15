@@ -52,6 +52,13 @@
   const COMPOSITE_FRAG = `
     uniform sampler2D tDiffuse;
     uniform sampler2D tBloom;
+    uniform sampler2D tDepth;
+    uniform vec2 uClip;
+    uniform vec2 uTanHalfFov;
+    uniform float uFocus;
+    uniform float uOcclusion;
+    uniform vec3 uAir;
+    uniform float uHaze;
     uniform vec2 uTexel;
     uniform float uExposure;
     uniform float uBloomStrength;
@@ -80,6 +87,35 @@
       return fract((p3.x + p3.y) * p3.z);
     }
 
+    // Linear eye-space distance, in the same metres as the scene and camera.
+    float eyeZ(vec2 p) {
+      float d = textureLod(tDepth, p, 0.0).x;
+      return uClip.x * uClip.y / (uClip.y - d * (uClip.y - uClip.x));
+    }
+
+    // Tangent-plane obscurance. Reject detached silhouettes and fading distant
+    // detail, and limit the screen radius on close-ups to keep faces clean.
+    float contact(vec2 uv, float z) {
+      vec3 ray = vec3((2.0 * uv - 1.0) * uTanHalfFov, -1.0);
+      vec3 p = ray * z;
+      vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+      if (z > 95.0 || uOcclusion < 0.01) return 1.0;
+      float radius = min(0.95, 0.10 + 0.06 * z);
+      float pixels = clamp(radius / (2.0 * z * uTanHalfFov.y * uTexel.y), 2.0, 24.0);
+      float amount = 0.0;
+      vec2 dir = vec2(0.8, 0.6);
+      for (int i = 0; i < 8; i++) {
+        vec2 offset = floor(dir * (1.0 + pixels * (0.085 + 0.12 * float(i))) + 0.5) * uTexel;
+        float sampleZ = eyeZ(uv + offset);
+        vec3 delta = ray * (sampleZ - z) + vec3(2.0 * offset * uTanHalfFov * sampleZ, 0.0);
+        float len = max(length(delta), 0.0001);
+        float falloff = 1.0 - smoothstep(0.0, radius, len);
+        amount += max(0.0, dot(n, delta) / len - 0.095) * falloff;
+        dir = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * dir;
+      }
+      return 1.0 - min(0.48, amount * 0.255) * uOcclusion * (1.0 - smoothstep(45.0, 95.0, z));
+    }
+
     // Subtle 35mm camera-lens raindrop refraction beads (only active in Rain weather)
     vec2 rainDropOffset(vec2 uv, float t) {
       vec2 grid = uv * vec2(11.0, 6.2);
@@ -93,7 +129,7 @@
       vec2 d = f - ctr;
       d.y *= 1.45;
       float r = length(d);
-      float m = smoothstep(0.19, 0.03, r);
+      float m = 1.0 - smoothstep(0.03, 0.19, r);
       return -d * m * 0.022;
     }
 
@@ -109,21 +145,25 @@
       // Direct razor-sharp hardware MSAA sample (zero chromatic fringing or FXAA blur!)
       vec3 c = texture2D(tDiffuse, uv).rgb;
 
-      // Optional 85mm shallow bokeh ONLY when Face Close-Up (H) or Photo Mode is explicitly active
+      float z = eyeZ(uv);
+      float ao = contact(uv, z);
+      // Focus the whole subject plane. Reject near samples in the background
+      // kernel to avoid dragging the subject's outline into the scenery.
       if (uDof > 0.01) {
-        float coc = smoothstep(0.18, 0.54, length(dc * vec2(1.0, 1.25))) * uDof;
+        float coc = smoothstep(0.15, 0.94, abs(1.0 - uFocus / max(z, 0.01))) * uDof;
         if (coc > 0.02) {
-          vec2 rad = uTexel * (coc * 6.0);
-          vec3 acc = c * 0.2;
-          acc += texture2D(tDiffuse, clamp(uv + vec2( 1.0,  0.0) * rad, 0.001, 0.999)).rgb * 0.1;
-          acc += texture2D(tDiffuse, clamp(uv + vec2(-1.0,  0.0) * rad, 0.001, 0.999)).rgb * 0.1;
-          acc += texture2D(tDiffuse, clamp(uv + vec2( 0.0,  1.0) * rad, 0.001, 0.999)).rgb * 0.1;
-          acc += texture2D(tDiffuse, clamp(uv + vec2( 0.0, -1.0) * rad, 0.001, 0.999)).rgb * 0.1;
-          acc += texture2D(tDiffuse, clamp(uv + vec2( 0.707,  0.707) * rad, 0.001, 0.999)).rgb * 0.1;
-          acc += texture2D(tDiffuse, clamp(uv + vec2(-0.707,  0.707) * rad, 0.001, 0.999)).rgb * 0.1;
-          acc += texture2D(tDiffuse, clamp(uv + vec2( 0.707, -0.707) * rad, 0.001, 0.999)).rgb * 0.1;
-          acc += texture2D(tDiffuse, clamp(uv + vec2(-0.707, -0.707) * rad, 0.001, 0.999)).rgb * 0.1;
-          c = mix(c, acc, clamp(coc * 1.1, 0.0, 1.0));
+          vec2 dir = vec2(1.0, 0.0);
+          vec3 sum = c;
+          float total = 1.0;
+          for (int i = 0; i < 16; i++) {
+            vec2 q = uv + dir * sqrt(float(i) + 0.5) * uTexel * coc * 1.45;
+            float w = smoothstep(0.12, 0.48, abs(1.0 - uFocus / eyeZ(q)));
+            sum += textureLod(tDiffuse, q, 0.0).rgb * w;
+            total += w;
+            dir = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * dir;
+          }
+          c = sum / total;
+          ao = mix(ao, 1.0, coc);
         }
       }
 
@@ -142,6 +182,11 @@
         c = max((c + (n + s + e + w) * wt) / (1.0 + 4.0 * wt), vec3(0.0));
       }
 
+      c *= ao;
+      // Short-range atmospheric perspective before the existing distant fog.
+      float air = smoothstep(12.0, 195.0, z) * (1.0 - smoothstep(390.0, 950.0, z));
+      c = mix(c, uAir, air * uHaze);
+
       // Add silky optical HDR bloom
       vec3 bloom = texture2D(tBloom, uv).rgb;
       c += bloom * uBloomStrength;
@@ -159,7 +204,7 @@
       // Gentle photographic S-curve & rich natural color saturation
       c = mix(c, c * c * (3.0 - 2.0 * c), 0.15);
       float l2 = dot(c, vec3(0.299, 0.587, 0.114));
-      c = mix(vec3(l2), c, 1.08);
+      c = mix(vec3(l2), c, 1.015);
 
       // Natural 35mm optical lens vignette
       float vig = 1.0 - smoothstep(0.20, 0.90, r2 * 1.45) * uVignette;
@@ -221,6 +266,13 @@
       uniforms: {
         tDiffuse: { value: null },
         tBloom: { value: null },
+        tDepth: { value: null },
+        uClip: { value: new T.Vec2() },
+        uTanHalfFov: { value: new T.Vec2() },
+        uFocus: { value: 3.2 },
+        uOcclusion: { value: 1 },
+        uAir: { value: new T.Color() },
+        uHaze: { value: 0.12 },
         uTexel: { value: new T.Vec2(1 / 1280, 1 / 720) },
         uExposure: { value: 1.15 },
         uBloomStrength: { value: 0.24 },
@@ -272,7 +324,8 @@
       };
       if (isGL2 && gfxMode === "ultra") rtOpts.samples = 2;
       rtScene = new T.RT(w, h, rtOpts);
-      hasDepthTex = false;
+      rtScene.depthTexture = new T.DepthTex(w, h, T.UnsignedInt);
+      hasDepthTex = true;
 
       const bw = Math.max(64, w >> 2), bh = Math.max(64, h >> 2);
       const bloomOpts = { minFilter: T.LinearFilter, magFilter: T.LinearFilter, type: T.HalfFloat, depthBuffer: false };
@@ -478,11 +531,14 @@
     }
     updateGfxBtn();
 
-    let renderClock = 0;
+    let renderClock = 0, lastFrame = performance.now();
     const filmEl = UI.fe("film");
     window.__hyperRender = function () {
       if (!window.__ready) { renderer.render(scene, G.camera); return; }
-      renderClock += 0.016;
+      const now = performance.now();
+      const dt = Math.max(0, Math.min(0.05, (now - lastFrame) * 0.001));
+      lastFrame = now;
+      renderClock += dt;
 
       injectWorldPBRShaders();
       tuneHeroCharacterPBR();
@@ -532,14 +588,15 @@
       // Smoothly ramp 85mm bokeh ONLY when Face Close-Up (H) or Photo Mode is explicitly active (0 blur in normal play!)
       const inPhoto = !!(G.PHOTO && G.PHOTO.on);
       const dofTarget = Math.max(fxState.dofOverride, inPhoto ? 0.45 : 0.0);
-      fxState.dofCur += (dofTarget - fxState.dofCur) * 0.16;
+      fxState.dofCur += (dofTarget - fxState.dofCur) * (1 - Math.exp(-dt * 11));
 
       // Call auxiliary world systems (weather, 3rd-person lean, destinations, story, spatial audio, 4K photoreal, restaurants)
-      if (window.__worldFXTick) window.__worldFXTick(renderClock);
+      if (window.__worldFXTick) window.__worldFXTick(renderClock, dt);
       if (window.__destTick) window.__destTick(renderClock);
       if (window.__storyTick) window.__storyTick(renderClock);
       if (window.__spatialAudioTick) window.__spatialAudioTick(renderClock);
-      if (window.__photorealTick) window.__photorealTick(renderClock);
+      if (window.__photorealTick) window.__photorealTick(renderClock, dt);
+      if (window.__architectureTick) window.__architectureTick();
       if (window.__restaurantTick) window.__restaurantTick(renderClock);
       if (window.__streetLifeTick) window.__streetLifeTick(renderClock);
       if (window.__cinemaStudioTick) window.__cinemaStudioTick();
@@ -570,12 +627,23 @@
         // Calibrate HDR bloom & cinema split-tone per atmosphere
         const isDusk = mode === "dusk", isNight = mode === "night";
         brightMat.uniforms.uThresh.value = isNight ? 0.58 : isDusk ? 0.80 : 0.96;
-        compMat.uniforms.uExposure.value = isNight ? 1.38 : isDusk ? 1.16 : mode === "day" ? 1.06 : 1.12;
-        compMat.uniforms.uBloomStrength.value = (isNight ? 0.42 : isDusk ? 0.28 : 0.18) + fxState.wetness * 0.06;
+        compMat.uniforms.uExposure.value = isNight ? 1.24 : isDusk ? 1.04 : mode === "day" ? 0.94 : 1.02;
+        compMat.uniforms.uBloomStrength.value = (isNight ? 0.28 : isDusk ? 0.16 : 0.095) + fxState.wetness * 0.04;
         compMat.uniforms.uWarmth.value = isDusk ? 0.92 : isNight ? 0.15 : mode === "golden" ? 0.58 : 0.25;
         compMat.uniforms.uSharp.value = gfxMode === "ultra" ? 1.0 : 0.55;
         compMat.uniforms.uGrain.value = gfxMode === "ultra" ? 0.008 : 0.0;
-        compMat.uniforms.uDof.value = gfxMode === "ultra" ? fxState.dofCur : 0.0;
+        const lens = compMat.uniforms;
+        lens.tDepth.value = rtScene.depthTexture;
+        lens.uClip.value.set(G.camera.near, G.camera.far);
+        const halfY = Math.tan(G.camera.fov * Math.PI / 360) / G.camera.zoom;
+        lens.uTanHalfFov.value.set(halfY * G.camera.aspect, halfY);
+        lens.uFocus.value = inPhoto && !fxState.dofOverride
+          ? Math.hypot(G.camera.position.x - P.x, G.camera.position.y - 1.5, G.camera.position.z - P.z)
+          : fxState.focusDist;
+        lens.uOcclusion.value = gfxMode === "ultra" ? 1.0 : 0.84;
+        lens.uAir.value.setHex(isNight ? 0x1b2336 : isDusk ? 0xc5928a : mode === "day" ? 0xb3c7dc : 0xc2bac0);
+        lens.uHaze.value = G.camera.position.y > 90 ? 0 : 0.14 + fxState.wetness * 0.17;
+        lens.uDof.value = fxState.dofCur;
         compMat.uniforms.uRainLens.value = gfxMode === "ultra" ? fxState.rainLens : 0.0;
         compMat.uniforms.uTime.value = renderClock;
 
@@ -625,7 +693,7 @@
       getMode: () => gfxMode,
       setMode: (m) => { gfxMode = m; curW = 0; updateGfxBtn(); },
       isPostActive: () => gfxMode !== "native" && !postFailed,
-      hasDepthAO: () => hasDepthTex && gfxMode === "ultra" && !postFailed,
+      hasDepthAO: () => hasDepthTex && gfxMode !== "native" && !postFailed,
       maxAniso,
       setWeatherFX: (opts = {}) => {
         if (typeof opts.wetness === "number") fxState.wetness = opts.wetness;

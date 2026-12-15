@@ -173,37 +173,24 @@
     // =========================================================================
     // 2. AAA 3RD-PERSON CHARACTER LOCOMOTION POLISH (TURN BANKING, SPRINT LEAN & STAIR STEP)
     // =========================================================================
-    let prevPX = P.x, prevPZ = P.z, prevYaw = P.yaw || 0;
-    let curBank = 0, curPitch = 0, stepPhase = 0;
+    let prevYaw = P.a, prevSpeed = 0, curBank = 0, curPitch = 0;
+    function updateThirdPersonPhysics(dt) {
+      const speed = P.car || G.ui.open ? 0 : P.v || 0;
+      const turn = Math.atan2(Math.sin(P.a - prevYaw), Math.cos(P.a - prevYaw));
+      const elapsed = Math.max(0.004, dt);
+      const acceleration = (speed - prevSpeed) / elapsed;
+      prevYaw = P.a;
+      prevSpeed = speed;
+      if (!P.actor?.g || P.car) { curBank = curPitch = 0; return; }
 
-    function updateThirdPersonPhysics() {
-      if (P.car || !P.actor || !P.actor.inner || !P.actor.g) return;
-      const dx = P.x - prevPX, dz = P.z - prevPZ;
-      const spd = Math.hypot(dx, dz) * 60; // approx m/s
-      let dyaw = (P.yaw || 0) - prevYaw;
-      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-
-      prevPX = P.x; prevPZ = P.z; prevYaw = P.yaw || 0;
-
-      // Smooth athletic turn banking & forward sprint pitch
-      const targetBank = Math.max(-0.14, Math.min(0.14, -dyaw * 2.2 * Math.min(1, spd * 0.45)));
-      const targetPitch = Math.max(0, Math.min(0.11, (spd - 1.2) * 0.022));
-      curBank += (targetBank - curBank) * 0.16;
-      curPitch += (targetPitch - curPitch) * 0.14;
-
-      P.actor.inner.rotation.z = curBank;
-      P.actor.inner.rotation.x = curPitch;
-
-      // Natural subtle stride rhythm when walking/running (extra lift near Cascade steps!)
-      if (spd > 0.35) {
-        stepPhase += Math.min(0.35, spd * 0.055);
-        const onCascade = P.z < -680 && Math.abs(P.x - 344) < 55;
-        const bob = Math.abs(Math.sin(stepPhase)) * (onCascade ? 0.055 : 0.024);
-        P.actor.inner.position.y = bob;
-      } else {
-        P.actor.inner.position.y *= 0.82;
-      }
+      // Lean around the root in local YXZ axes. The mocap owns the feet and
+      // vertical motion, including the original offset of any imported rig.
+      const bank = Math.max(-0.108, Math.min(0.108, -turn * speed * 0.009 / elapsed));
+      const pitch = Math.max(-0.035, Math.min(0.115, speed * 0.012 + acceleration * 0.0015));
+      curBank += (bank - curBank) * (1 - Math.exp(-dt * 10));
+      curPitch += (pitch - curPitch) * (1 - Math.exp(-dt * 8));
+      P.actor.g.rotation.z = curBank;
+      P.actor.g.rotation.x = curPitch;
     }
 
     // =========================================================================
@@ -565,7 +552,7 @@
     // =========================================================================
     // 4. PER-FRAME WORLD FX TICK (CALLED BY render.js)
     // =========================================================================
-    window.__worldFXTick = function (clock) {
+    window.__worldFXTick = function (clock, dt) {
       // Clamp player cleanly inside the 14x14 interior room when inside a venue!
       if (activeVenue) {
         P.x = Math.max(activeVenue.roomX - 5.9, Math.min(activeVenue.roomX + 5.9, P.x));
@@ -600,8 +587,8 @@
         rainMat.opacity = (isNight ? 0.34 : 0.24) * rainCur;
         for (let i = 0; i < RAIN_COUNT; i++) {
           const d = rainDrops[i];
-          d.y -= d.spd * 0.016;
-          d.ox += 0.04;
+          d.y -= d.spd * dt;
+          d.ox += 2.4 * dt;
           if (d.y < 0.2) {
             d.y = 21 + Math.random() * 5;
             d.ox = (Math.random() - 0.5) * 44;
@@ -630,7 +617,7 @@
       }
 
       // 3rd-person locomotion banking & sprint lean
-      updateThirdPersonPhysics();
+      updateThirdPersonPhysics(dt);
     };
 
     window.__worldFX = {

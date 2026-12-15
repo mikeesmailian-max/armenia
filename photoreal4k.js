@@ -52,8 +52,8 @@
       }
       // Allow living skin specular while keeping cloth natural via shader separation
       m.roughness = 0.78;
-      m.metalness = 0.04;
-      m.envMapIntensity = 1.25;
+      m.metalness = 0;
+      m.envMapIntensity = 1.05;
       // Share ONE compiled WebGL shader program across all human characters (zero shader-compile freezes!)
       m.customProgramCacheKey = () => "human_sss_4k_v1";
 
@@ -62,7 +62,7 @@
         if (prevCompile) prevCompile(sh, ren);
         sh.vertexShader = sh.vertexShader
           .replace("#include <common>", "#include <common>\nvarying vec3 vHWorldPos;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHWorldPos = position;");
 
         sh.fragmentShader = sh.fragmentShader
           .replace("#include <common>", `
@@ -90,7 +90,7 @@
               float dLumY = dFdy(lumM);
               // Subtle screen-space photo micro-bump (reveals brows, lips, beard, collar & cloth weave!)
               vec3 surfGrad = normalize(cross(dPosY, normal) * dLumX + cross(normal, dPosX) * dLumY + vec3(1e-5));
-              float bumpAmp = clamp(length(vec2(dLumX, dLumY)) * 3.8, 0.0, 0.16);
+              float bumpAmp = clamp(length(vec2(dLumX, dLumY)) * 1.6, 0.0, 0.065);
               normal = normalize(normal - surfGrad * bumpAmp);
             }
           `)
@@ -100,13 +100,15 @@
             float hSkin = detectSkin(diffuseColor.rgb);
             float hLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
             // Upper head dark iris/pupil area gets crisp eye catchlight specular
-            float isHead = smoothstep(1.36, 1.52, vHWorldPos.y);
-            float eyeGlint = isHead * (1.0 - smoothstep(0.04, 0.14, hLum)) * 0.65;
-            roughnessFactor = mix(0.82, 0.44, hSkin);
+            // Limit wet highlights to the eyes instead of all dark hair.
+            float isHead = smoothstep(1.49,1.52,vHWorldPos.y) * (1.0-smoothstep(1.65,1.68,vHWorldPos.y));
+            float eyeBand = (1.0-smoothstep(0.012,0.023,abs(abs(vHWorldPos.x)-0.036))) * smoothstep(0.035,0.065,vHWorldPos.z);
+            float eyeGlint = isHead * eyeBand * (1.0 - smoothstep(0.04, 0.14, hLum)) * 0.65;
+            roughnessFactor = mix(0.86, 0.53, hSkin);
             roughnessFactor = mix(roughnessFactor, 0.14, eyeGlint);
           `)
           // Warm Subsurface Scattering (SSS) wrap light on skin so faces glow with real living warmth!
-          .replace("#include <dithering_fragment>", `
+          .replace("#include <opaque_fragment>", `
             {
               float sssSkin = detectSkin(diffuseColor.rgb);
               if (sssSkin > 0.05) {
@@ -114,10 +116,10 @@
                 float rim = pow(1.0 - clamp(abs(dot(normal, vDir)), 0.0, 1.0), 2.2);
                 vec3 sssTint = vec3(1.0, 0.36, 0.20) * diffuseColor.rgb;
                 // Soft warm scatter across facial shadow terminator & ears/cheeks
-                gl_FragColor.rgb += sssTint * (0.11 + rim * 0.20) * sssSkin;
+                outgoingLight += sssTint * (0.045 + rim * 0.12) * sssSkin;
               }
             }
-            #include <dithering_fragment>
+            #include <opaque_fragment>
           `);
       };
       m.needsUpdate = true;
@@ -217,14 +219,18 @@
       camMenu.appendChild(faceBtn);
     }
 
+    const portraitExit = document.createElement("button");
+    portraitExit.id = "portraitExit";
+    portraitExit.textContent = "Exit portrait (H)";
+    portraitExit.onclick = () => toggleFaceCam(false);
+    document.body.appendChild(portraitExit);
     function toggleFaceCam(force) {
       faceCamOn = (typeof force === "boolean") ? force : !faceCamOn;
+      document.body.classList.toggle("portrait", faceCamOn);
       if (faceBtn) faceBtn.textContent = faceCamOn ? "🧑 Exit Face View (H)" : "🧑 85mm Face View (H)";
       if (!faceCamOn) {
         R.setDofOverride(0);
         if (savedFov) { G.camera.fov = savedFov; G.camera.updateProjectionMatrix(); savedFov = null; }
-      } else {
-        UI.de("📸 85mm Real Face Close-Up", "Դեմքի մոտիկ տեսք", "Viewing real 4K scanned face with living SSS skin & depth bokeh. Press [H] or [Esc] to exit.");
       }
     }
     if (faceBtn) faceBtn.addEventListener("click", () => toggleFaceCam());

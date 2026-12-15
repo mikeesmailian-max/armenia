@@ -533,7 +533,7 @@
 
     // Floating Sunlit Golden Dust / Pollen Motes around camera
     const dustSystem = (() => {
-      const N = 140;
+      const N = 65;
       const pos = new Float32Array(N * 3);
       const phases = new Float32Array(N);
       for (let i = 0; i < N; i++) {
@@ -544,7 +544,7 @@
       }
       const geo = new T.BufGeo();
       geo.setAttribute("position", new T.F32Attr(pos, 3));
-      const mat = new T.PointsMat({ color: 0xffe4b5, size: 0.06, transparent: true, opacity: 0.34, depthWrite: false });
+      const mat = new T.PointsMat({ color: 0xffe4b5, size: 0.023, transparent: true, opacity: 0.16, depthWrite: false });
       const pts = new T.Points(geo, mat);
       pts.frustumCulled = false;
       scene.add(pts);
@@ -608,7 +608,7 @@
       }
       tuffBounce.intensity = pr.bounce;
       tuffBounce.color.setHex(pr.bounceCol);
-      dustSystem.mat.opacity = isRain ? 0 : pr.dustOp;
+      dustSystem.mat.opacity = isRain ? 0 : pr.dustOp * 0.45;
       sunSprite.visible = mode !== "night" && !isRain;
       const btn = UI.fe("bNight");
       if (btn) btn.textContent = pr.label;
@@ -1408,7 +1408,7 @@
     // 3. AAA 35mm CINEMA 3RD-PERSON CAMERA (OTS / CLASSIC / WIDE + SHOULDER SWAP)
     // =========================================================================
     const CAM_MODES = [
-      { id: "ots",     name: "35mm OTS", dist: 3.18, shoulder: 0.46, height: 1.50, lookAhead: 3.0, fov: 49, sprintFov: 58 },
+      { id: "ots",     name: "35mm OTS", dist: 3.75, shoulder: 0.61, height: 1.36, lookAhead: 2.45, fov: 50, sprintFov: 56 },
       { id: "classic", name: "Classic",  dist: 4.85, shoulder: 0.16, height: 1.58, lookAhead: 2.6, fov: 54, sprintFov: 62 },
       { id: "wide",    name: "Wide",     dist: 7.20, shoulder: 0.00, height: 1.74, lookAhead: 3.1, fov: 58, sprintFov: 66 }
     ];
@@ -1419,8 +1419,7 @@
     let smoothLookX = 0, smoothLookZ = 0;
     let shoulderTarget = 1, shoulderSide = 1;
     let dramaZoomTimer = 0;
-    let prevPlayerA = P.a;
-    let bankAngle = 0;
+    let bobWeight = 0;
 
     window.addEventListener("keydown", (ev) => {
       if (!G.ui.open && ev.key.toLowerCase() === "q" && !ev.repeat) {
@@ -1450,8 +1449,9 @@
       const baseH = t.car ? 1.66 : mode.height;
 
       // Smooth target zoom distance & left/right shoulder glide
-      C.zr += (C.xr - C.zr) * Math.min(1, dt * 7);
-      shoulderSide += (shoulderTarget - shoulderSide) * Math.min(1, dt * 8);
+      const damp = rate => 1 - Math.exp(-rate * dt);
+      C.zr += (C.xr - C.zr) * damp(7);
+      shoulderSide += (shoulderTarget - shoulderSide) * damp(8);
 
       if (C.Fi()) {
         if (document.pointerLockElement) document.exitPointerLock();
@@ -1461,7 +1461,7 @@
           if (fw || rtKey) C.Fg(-rtKey * 700 * dt, fw * 700 * dt);
         }
       } else {
-        const fLerp = Math.min(1, dt * 13);
+        const fLerp = damp(16);
         C.Fr.x += (t.x - C.Fr.x) * fLerp;
         C.Fr.z += (t.z - C.Fr.z) * fLerp;
       }
@@ -1470,7 +1470,8 @@
       C.Gu += C.wr(C.tn ? Math.PI : 0, C.Gu) * Math.min(1, dt * 7);
 
       const speed = t.car ? Math.abs(t.car.vel || 0) : Math.abs(t.v || 0);
-      const speedKick = t.car ? Math.min(2.4, speed * 0.08) : (speed > 4.2 ? 0.45 : 0);
+      const sprint = C.bS(3.3, 7.2, speed);
+      const speedKick = t.car ? Math.min(2.4, speed * 0.08) : sprint * 0.36;
       let desiredDist = C.zr + (t.car && C.zr < 12 ? 3.8 : 0) + speedKick;
       if (dramaZoomTimer > 0 && C.zr < 12) {
         dramaZoomTimer = Math.max(0, dramaZoomTimer - dt);
@@ -1478,7 +1479,7 @@
       }
 
       const mapBlend = C.bS(1.3, 3, Math.log10(Math.max(1, desiredDist)));
-      const pitch = (t.cp || 0.20) + (1.46 - (t.cp || 0.20)) * mapBlend;
+      const pitch = (t.cp ?? 0.20) + (1.46 - (t.cp ?? 0.20)) * mapBlend;
       const yaw = (t.cy || 0) + C.Gu;
       const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
       const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
@@ -1488,32 +1489,36 @@
       const shoulderFactor = (C.tn || t.car || desiredDist > 12 || G.INT.on) ? 0 : (1 - C.bS(6, 12, desiredDist));
       const shoulderOff = mode.shoulder * shoulderFactor * shoulderSide;
 
-      // Precision 0.15m ray-march collision check against buildings
+      // Trace from the avatar outward. Sampling from the far end would let
+      // a camera behind a thin wall look straight through the building.
       let targetU = desiredDist;
       if (desiredDist < 42 && !G.INT.on) {
-        for (let testU = desiredDist; testU > 1.15; testU -= 0.18) {
+        for (let testU = 0.36; testU < desiredDist + 0.19; testU += 0.19) {
           const cx = fx + rightX * shoulderOff - sinY * testU * cosP;
           const cz = fz + rightZ * shoulderOff - cosY * testU * cosP;
           const hit = W.rt(cx, cz);
-          if (!hit || baseH + testU * sinP > hit.h + 1.0) { targetU = testU; break; }
-          targetU = 1.15;
+          if (hit && baseH + testU * sinP < hit.h + 0.16) {
+            targetU = Math.max(0.68, testU - 0.30);
+            break;
+          }
         }
       }
       // Fast pull-in when hitting wall, smooth ease-out when clearing wall
-      const pullRate = targetU < smoothDist ? 18 : 6.5;
-      smoothDist += (targetU - smoothDist) * Math.min(1, dt * pullRate);
+      const obstructed = targetU < desiredDist;
+      smoothDist += (targetU - smoothDist) * damp(targetU < smoothDist ? 17 : 6.5);
+      if (obstructed) smoothDist = Math.min(smoothDist, targetU);
 
-      // Gentle vertical walk feel only when moving (zero idle wobble or horizontal shake so store text never vibrates!)
-      let bobY = 0, bobX = 0;
-      if (!t.car && !C.Fi() && desiredDist < 12 && speed > 0.45) {
-        const freq = speed > 4.2 ? 10.5 : 7.2;
-        bobPhase += dt * freq;
-        const amp = speed > 4.2 ? 0.016 : 0.008;
-        bobY = Math.abs(Math.sin(bobPhase)) * amp;
-      }
+      // Track the actual locomotion clip, including reverse walks and changes of pace.
+      const action = t.actor?.act?.[t.actor.cur];
+      const moving = !t.car && desiredDist < 12 && !G.ui.open &&
+        action && (t.actor.cur === "walk" || t.actor.cur === "run");
+      bobWeight += ((moving ? Math.min(speed / 2, 1) : 0) - bobWeight) * damp(9);
+      if (moving) bobPhase = action.time * 2 * Math.PI / action.getClip().duration;
+      const bobY = Math.cos(bobPhase * 2) * (0.012 + sprint * 0.015) * bobWeight;
+      const bobX = Math.sin(bobPhase) * (0.012 + sprint * 0.009) * bobWeight;
 
       let destX = fx + rightX * (shoulderOff + bobX) - sinY * smoothDist * cosP;
-      let destY = baseH + smoothDist * sinP + 0.24 + bobY;
+      let destY = Math.max(0.48, baseH + smoothDist * sinP + 0.19 + bobY);
       let destZ = fz + rightZ * (shoulderOff + bobX) - cosY * smoothDist * cosP;
 
       if (G.INT.on && G.INT.R) {
@@ -1529,7 +1534,7 @@
         destY = Math.min(destY, 4.05);
       }
 
-      const posLerp = Math.hypot(destX - C.en.x, destZ - C.en.z) > 35 ? 1 : Math.min(1, dt * 14);
+      const posLerp = obstructed || Math.hypot(destX - C.en.x, destZ - C.en.z) > 35 ? 1 : damp(17);
       C.en.x += (destX - C.en.x) * posLerp;
       C.en.y += (destY - C.en.y) * posLerp;
       C.en.z += (destZ - C.en.z) * posLerp;
@@ -1538,8 +1543,8 @@
       const laDist = C.tn ? 0 : (mode.lookAhead + (t.car ? Math.min(4.5, speed * 0.22) : 0)) * (1 - mapBlend);
       const tgtLookX = fx + rightX * (shoulderOff * 0.65) + sinY * laDist;
       const tgtLookZ = fz + rightZ * (shoulderOff * 0.65) + cosY * laDist;
-      smoothLookX += (tgtLookX - smoothLookX) * Math.min(1, dt * 10);
-      smoothLookZ += (tgtLookZ - smoothLookZ) * Math.min(1, dt * 10);
+      smoothLookX += (tgtLookX - smoothLookX) * damp(13);
+      smoothLookZ += (tgtLookZ - smoothLookZ) * damp(13);
       if (Math.hypot(smoothLookX - fx, smoothLookZ - fz) > 40) { smoothLookX = tgtLookX; smoothLookZ = tgtLookZ; }
 
       const cam = G.camera;
@@ -1567,9 +1572,8 @@
       const targetFov = G.COCK && G.COCK.on && t.car ? 64
         : C.Fi() ? 56
         : t.car ? mode.fov + Math.min(12, speed * 0.55)
-        : speed > 4.2 ? mode.sprintFov
-        : mode.fov;
-      smoothFov += (targetFov - smoothFov) * Math.min(1, dt * 5);
+        : mode.fov + (mode.sprintFov - mode.fov) * sprint;
+      smoothFov += (targetFov - smoothFov) * damp(5);
 
       const near = G.COCK && G.COCK.on ? 0.07 : G.INT.on ? 0.15 : C.tt(desiredDist * 0.04, 0.35, 20000);
       const far = Math.max(9000, desiredDist * 14 + 5000);
@@ -1623,15 +1627,10 @@
       sun.target.position.set(sx, 0, sz);
       sun.position.set(sx + sunDir.x * 180, Math.max(30, sunDir.y * 180), sz + sunDir.z * 180);
 
-      // Character sprint turn-banking & contact shadow
-      const dA = C.wr(t.a, prevPlayerA);
-      prevPlayerA = t.a;
-      const targetBank = (!t.car && speed > 3.5) ? C.tt(-dA * 2.8, -0.14, 0.14) : 0;
-      bankAngle += (targetBank - bankAngle) * Math.min(1, dt * 8);
+      // Body lean is applied once in world_fx, after the animation mixer.
       if (t.actor && t.actor.g && !t.car) {
-        t.actor.g.rotation.z = bankAngle;
-        playerShadow.visible = t.actor.g.visible && !G.INT.on;
-        playerShadow.position.set(t.x, 0.035, t.z);
+        playerShadow.visible = t.actor.g.visible && !G.INT.on && !window.__cascade?.C.on;
+        playerShadow.position.set(t.x, 0.056, t.z);
       } else {
         playerShadow.visible = false;
       }
@@ -2969,10 +2968,26 @@
     // =========================================================================
     // 7. MAIN FRAME TICK: ANIMATE FLAGS, WATER, STEAM, DUST, DUDUK & DRAMA!
     // =========================================================================
-    let simTime = 0, audioSynced = false;
+    let simTime = 0, audioSynced = false, terracesPlaced = false;
     window.__hyperTick = function (dt, paused) {
       if (!window.__ready) return;
       if (!propsBuilt) buildAllCultureProps();
+      // Keep the central promenade clear. Move cafe groups to the edge of
+      // Northern Avenue using the actual centre line at each table.
+      const props = G.REAL.sp;
+      if (!terracesPlaced && props?.done && props.sets.terrace) {
+        terracesPlaced = true;
+        for (const table of props.sets.terrace.items) {
+          const road = W.Ta(table.x, table.z, 12, l => l.cls === "avenue");
+          if (!road || road.d >= 5) continue;
+          const line = W.or(road.l, road.s, 0, {});
+          const side = (table.x-road.x)*line.dz - (table.z-road.z)*line.dx < 0 ? -1 : 1;
+          const x = road.x + line.dz * side * 6.9;
+          const z = road.z - line.dx * side * 6.9;
+          if (!W.rt(x, z)) { table.x = x; table.z = z; }
+        }
+        props.t = 0;
+      }
       simTime += dt;
 
       // Animate waving Armenian Tricolour Flags
@@ -3015,13 +3030,13 @@
           if (!w.actor || !w.actor.g.visible) continue;
           const dx = w.x - P.x, dz = w.z - P.z;
           if (dx * dx + dz * dz > 58 * 58) continue;
-          pos.set(w.x, 0.032, w.z);
+          pos.set(w.x, 0.056, w.z);
           mat4.compose(pos, quat, scl);
           im.setMatrixAt(count++, mat4);
         }
         for (const cop of G.cops) {
           if (count >= CAP) break;
-          pos.set(cop.x, 0.032, cop.z);
+          pos.set(cop.x, 0.056, cop.z);
           mat4.compose(pos, quat, scl);
           im.setMatrixAt(count++, mat4);
         }
