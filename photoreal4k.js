@@ -13,12 +13,11 @@
     const { scene, renderer, nightObj } = E;
     const P = G.player;
     const UI = E.ui;
-    const maxAniso = R.maxAniso || 16;
+    const maxAniso = Math.min(R.maxAniso || 16, window.__lightGraphics ? 4 : window.__perf?.weak ? 8 : 16);
 
     // =========================================================================
     // 1. GLOBAL 16x ANISOTROPIC TEXTURE UPGRADE (ZERO BLURRY OBLIQUE SURFACES!)
     // =========================================================================
-    let anisoPassCount = 0;
     function upgradeAllTexturesAniso() {
       scene.traverse((obj) => {
         if (!obj.isMesh || !obj.material) return;
@@ -461,7 +460,9 @@
       if (!archPatched) patchCityArchitecture();
       if (!anisoDone) {
         anisoDone = true;
-        setTimeout(upgradeAllTexturesAniso, 1500); // Run ONCE after textures load — never stall during gameplay!
+        // Re-uploading the entire city at once stalls integrated GPUs. Their
+        // nearby facade and character maps are already handled individually.
+        if (!window.__lightGraphics && !window.__perf?.weak) setTimeout(upgradeAllTexturesAniso, 1500);
       }
       if (P && P.actor && !patchedActors.has(P.actor)) {
         patchedActors.add(P.actor);

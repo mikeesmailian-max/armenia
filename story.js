@@ -408,15 +408,15 @@
 
     // Chain cleanly onto __hyperPrompt and __hyperActE
     const prevPrompt = window.__hyperPrompt;
-    window.__hyperPrompt = function () {
+    window.__hyperPrompt = function (items = []) {
       const cur = getTrackedStage();
       if (cur && Math.hypot(P.x - cur.st.x, P.z - cur.st.z) < 6.0) {
-        return cur.st.prompt;
+        return H.actionPrompt(items, cur.st.prompt);
       }
       if (emp.cafeLevel > 0 && Math.hypot(P.x - CAFE_POS.x, P.z - CAFE_POS.z) < 4.5) {
-        return `[E] Collect Café Earnings (${UI.Ie(Math.floor(emp.cafeBank))}) · Your Lv.${emp.cafeLevel} Café`;
+        return H.actionPrompt(items, "Collect café earnings (" + UI.Ie(Math.floor(emp.cafeBank)) + ")");
       }
-      return prevPrompt ? prevPrompt() : null;
+      prevPrompt?.(items);
     };
 
     const prevActE = window.__hyperActE;

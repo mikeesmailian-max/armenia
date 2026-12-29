@@ -77,7 +77,7 @@
         else R.compile(E.scene, cam);
       } catch {}
     };
-    if (!window.__lightGraphics) setTimeout(warm, 1500);
+    if (!weak && !window.__lightGraphics) setTimeout(warm, 1500);
 
     window.__perf = { gpu, weak, get scale() { return scale; }, set scale(v) { scale = v; apply(); } };
   }

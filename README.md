@@ -5,6 +5,8 @@
 Walk Yerevan's streets, talk to people in Armenian, eat, drive, take jobs, and explore two eras.
 
 - Use **W A S D** to walk and steer. Drag to look around. Press **E** to talk, enter a building, or order at a table.
+- In a narrow window, hold **Walk**, turn with the arrows and tap **Action**. You can select **Play when ready** during loading.
+- Conversations play when you start them. Street disputes are optional and can be started with **K** or **Drama Radar**.
 - Press **U** for ten guided stops. Choose **3D** at Khor Virap, Garni or Lake Sevan and press **E** near the guide. **Esc** closes the conversation, then returns you to Yerevan.
 - If loading stalls, try **Retry** or **Use light graphics**. Light graphics loads two player models and reduces rendering detail. Both modes need WebGL 2.
 

@@ -493,19 +493,21 @@
 
     // Chain cleanly onto __hyperPrompt and __hyperActE so existing street interactions keep working!
     const prevPrompt = window.__hyperPrompt;
-    window.__hyperPrompt = function () {
+    window.__hyperPrompt = function (items = []) {
       if (activeVenue) {
         const dx = P.x - activeVenue.roomX, dz = P.z - activeVenue.roomZ;
-        if (dz > 4.6) return "[E] Exit " + activeVenue.name + " to Yerevan Streets";
-        if (dz < -1.0 && Math.abs(dx) < 4.5) return "[E] " + activeVenue.actLabel;
-        return "Inside " + activeVenue.name + " · Walk to counter for [E], or Exit door / Esc";
+        items.length = 0;
+        if (dz > 4.6) return H.actionPrompt(items, "Exit " + activeVenue.name);
+        if (dz < -1.0 && Math.abs(dx) < 4.5) return H.actionPrompt(items, activeVenue.actLabel);
+        items.push(["Esc", "Exit " + activeVenue.name + " · Walk to the counter to order"]);
+        return;
       }
       for (const m of venueMarkers) {
         if (Math.hypot(P.x - m.v.streetX, P.z - m.v.streetZ) < 4.0) {
-          return "[E] Enter " + m.v.name + " (" + m.v.hy + ")";
+          return H.actionPrompt(items, "Enter " + m.v.name + " (" + m.v.hy + ")");
         }
       }
-      return prevPrompt ? prevPrompt() : null;
+      prevPrompt?.(items);
     };
 
     const prevActE = window.__hyperActE;

@@ -1183,19 +1183,16 @@
     }
 
     const prevPrompt = window.__hyperPrompt;
-    window.__hyperPrompt = function () {
+    window.__hyperPrompt = function (items = []) {
       const thug = findNearbySpot(thugEntities, 4.3);
-      if (thug) return `[E] Buy Guns from ${thug.name} (${thug.hy})`;
+      if (thug) return H.actionPrompt(items, "Visit " + thug.name + " (" + thug.hy + ")");
       const liq = findNearbySpot(liquorEntities, 4.3);
-      if (liq) return `[E] Enter ${liq.name} — Buy Vodka, Cognac, Wine & Beer`;
+      if (liq) return H.actionPrompt(items, "Enter " + liq.name);
+      prevPrompt?.(items);
       if (state.bottles.length && !P.car) {
         const stranger = findNearestStranger(4.3);
-        if (stranger) {
-          const base = prevPrompt ? prevPrompt() : null;
-          return `[Y] Drink ${state.bottles[0].name.split(" ")[0]} with ${stranger.name || "Stranger"} ("Կենա՛ց")${base ? "  ·  " + base : ""}`;
-        }
+        if (stranger) items.push(["Y", "Drink with " + (stranger.name || "a stranger")]);
       }
-      return prevPrompt ? prevPrompt() : null;
     };
 
     const prevActE = window.__hyperActE;

@@ -15,6 +15,23 @@
   };
   retry.onclick = () => launch(false);
   minimal.onclick = () => launch(true);
+  // Accept a single Play request during download, without starting the
+  // simulation until the avatar and the selected starting point are ready.
+  const queue = document.getElementById("queuePlay");
+  const play = document.getElementById("play");
+  let queued = false;
+  queue.onclick = () => {
+    queued = !queued;
+    queue.textContent = queued ? "Starting when ready · Cancel" : "Play when ready";
+    queue.setAttribute("aria-pressed",String(queued));
+  };
+  window.addEventListener("armenia-ready", () => {
+    queue.hidden = true;
+    if (failure) return;
+    if (queued && document.getElementById("start").classList.contains("on")) play.click();
+    else if (document.activeElement === document.body) play.focus();
+  }, { once:true });
+
   const packages = lite ? ["anim", "am", "af"] : ["anim", "am", "af", "me", "cop"];
   const blob = key => window.MDL?.[key];
   let finished = 0, failure = "";
@@ -24,6 +41,7 @@
   }
   function showProblem(message) {
     failure = message;
+    queue.hidden = true;
     recovery.hidden = false;
     msg.textContent = message;
   }
@@ -65,6 +83,7 @@
       return;
     }
     if (/^The character models|^Could not start/.test(msg.textContent)) {
+      queue.hidden = true;
       recovery.hidden = false;
     }
     if (performance.now() > 16000) recovery.hidden = false;

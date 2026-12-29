@@ -1645,7 +1645,7 @@
     // 4. LIVING YEREVAN STREET DRAMA DIRECTOR (6 PLAYABLE SCENARIOS!)
     // =========================================================================
     let activeDrama = null;
-    let nextDramaTimer = 9; // First drama sparks fast so Yerevan feels instantly alive!
+    // Street scenes only start through Drama Radar or an explicit story choice.
     let dramaBeaconMesh = null;
     let dramaCounter = 0;
 
@@ -1712,7 +1712,7 @@
       return cands.slice(0, minCount);
     }
 
-    function releaseDrama(nextWait) {
+    function releaseDrama() {
       if (!activeDrama) return;
       for (const a of activeDrama.actors || []) {
         a.dramaLock = false;
@@ -1726,7 +1726,7 @@
       }
       if (dramaBeaconMesh) dramaBeaconMesh.visible = false;
       activeDrama = null;
-      nextDramaTimer = nextWait || (32 + Math.random() * 20);
+
       updateDramaBanner();
     }
 
@@ -1801,7 +1801,7 @@
 
       const d = {
         type, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2,
-        actors: [a, b], crowd: [], t: 0, sayT: 0.6, turn: 0,
+        actors: [a, b], crowd: [], t: 0, sayT: 6, turn: 1,
         resolved: false, chasing: false
       };
 
@@ -1894,7 +1894,7 @@
               UI.gt(); UI.at(); G.SND.cash(); HyperAudio.playCrowdGasp(true);
               UI.Er(b, "Լավ, հարց չկա։", "Lav, harts chka.", "You're right... I'm sorry.", 3.2);
               UI.de("💔→❤️ Drama Resolved!", "Խաղաղություն", "You smoothed things over! They hug and insist on buying your coffee (+3,000 ֏, +14 Respect).");
-              releaseDrama(34);
+              releaseDrama();
             }
           },
           {
@@ -1905,7 +1905,7 @@
               UI.Er(a, "Հիմա կտեսնես։", "Hima ktesnes!!", "YOU WERE AT CABARET?!", 3.5);
               b.fall = 0.9;
               UI.de("🔥 TOTAL CHAOS · VIRAL IN YEREVAN!", "Սկանդալ!!", "She slaps him across Northern Ave while 6 people film it! (+180 Clout!)");
-              setTimeout(() => releaseDrama(28), 3200);
+              setTimeout(() => releaseDrama(), 3200);
             }
           },
           {
@@ -1913,7 +1913,7 @@
             fn: () => {
               UI._e(); he.dram += 2500; addClout(110); state.dramas++; UI.gt(); UI.at(); G.SND.cash();
               UI.de("📱 42K Views in 10 Minutes!", "Երևան Թրենդ", "Your clip goes viral across Yerevan! (+110 Clout, +2,500 ֏)");
-              releaseDrama(32);
+              releaseDrama();
             }
           }
         ];
@@ -1925,7 +1925,7 @@
               saveState(); UI.gt(); UI.at(); G.SND.cash(); HyperAudio.playCrowdGasp(true);
               UI.Er(a, "Վա՜յ։", "Vay!!", "Oh my god... roses!!", 3.4);
               UI.de("🌹 YEREVAN ROMANCE HERO!", "Կեցցե՛ս, ախպեր", "The whole crowd bursts into applause! He slips you 8,000 ֏ (+30 Respect, +120 Clout).");
-              releaseDrama(35);
+              releaseDrama();
             }
           });
         }
@@ -1939,7 +1939,7 @@
               UI.gt(); UI.at(); G.SND.cash(); HyperAudio.playCrowdGasp(true);
               UI.Er(a, "Լավ, հարց չկա։", "Lav, harts chka.", "Fine, bro. Respect to you.", 3.0);
               UI.de("🤝 Traffic Cleared Like a Boss!", "Ախպեր ջան", "Both drivers shake hands and honk in salute. (+4,000 ֏, +15 Respect)");
-              releaseDrama(34);
+              releaseDrama();
             }
           },
           {
@@ -1948,7 +1948,7 @@
               UI._e(); addClout(150); state.dramas++; C.ga = 0.5; dramaZoomTimer = 1.0;
               HyperAudio.playCrowdGasp(false);
               UI.Er(b, "Հիմա կտեսնես։", "Hima ktesnes!", "Now you'll see!", 3.2);
-              releaseDrama(26);
+              releaseDrama();
               if (G.REAL && G.REAL.brawlNow) G.REAL.brawlNow(true);
               UI.de("🥊 IT'S ON!!", "Կռիվ փողոցում", "You poured gasoline on the fire! Fists start flying (+150 Clout).");
             }
@@ -1959,7 +1959,7 @@
               UI._e(); addRespect(8); addClout(75); state.dramas++;
               UI.Er(a, "Կանգնի՛ր։ Ոստիկանություն։", "Vostikanutyun!", "Uh oh, police!!", 3.0);
               UI.de("🚓 Police Dispatched!", "Տուգանք", "Both drivers scramble back to their cars in panic! (+8 Respect, +75 Clout)");
-              releaseDrama(32);
+              releaseDrama();
             }
           }
         ]);
@@ -1970,7 +1970,7 @@
             fn: () => {
               UI._e(); state.dramas++;
               playQuickNardi(b.name, 5000);
-              releaseDrama(34);
+              releaseDrama();
             }
           },
           {
@@ -1978,7 +1978,7 @@
             fn: () => {
               UI._e(); addRespect(10); addClout(35); state.dramas++;
               UI.de("⚖️ Fair Referee!", "Հարգանք", "Both elders nod in respect and pour you Armenian coffee. (+10 Respect)");
-              releaseDrama(34);
+              releaseDrama();
             }
           },
           {
@@ -1988,7 +1988,7 @@
               UI.Er(b, "Քեզ ի՞նչ։ Գնա քո գործին։", "Qez inch?!", "Mind your own business!!", 3.0);
               G.startFight(b);
               UI.de("🎲 TABLE FLIPPED!!", "Կռիվ!!", b.name + " squares up with you! Press R to defend yourself! (+140 Clout)");
-              releaseDrama(36);
+              releaseDrama();
             }
           }
         ]);
@@ -2001,7 +2001,7 @@
               UI.gt(); UI.at(); G.SND.cash(); HyperAudio.playCrowdGasp(true);
               b.fall = 0.8;
               UI.de("💪 Bouncer Bonus!", "Շնորհակալություն, ախպեր", "You handled the VIP cleanly. The bouncer slips you 6,000 ֏! (+12 Respect)");
-              setTimeout(() => releaseDrama(32), 2000);
+              setTimeout(() => releaseDrama(), 2000);
             }
           },
           {
@@ -2012,7 +2012,7 @@
               UI.gt(); UI.at(); G.SND.cash(); HyperAudio.playCrowdGasp(true);
               UI.Er(b, "Բարև, ախպեր ջան։", "Akhper jan!!", "You're a real brother!!", 3.2);
               UI.de("🍷 Saryan Street Legend!", "Կենա՛ցդ", "The whole patio raises a glass to you! (+22 Respect, +130 Clout)");
-              releaseDrama(35);
+              releaseDrama();
             }
           },
           {
@@ -2020,7 +2020,7 @@
             fn: () => {
               UI._e(); addClout(120); state.dramas++;
               UI.de("📹 Yerevan Nightlife Viral Clip!", "Թրենդ", "The VIP demands you delete it — which makes it even funnier. (+120 Clout)");
-              releaseDrama(30);
+              releaseDrama();
             }
           }
         ]);
@@ -2050,7 +2050,7 @@
                 UI._e(); he.dram += 12000; state.thieves++; state.dramas++;
                 addRespect(28); addClout(140); UI.gt(); UI.at(); G.SND.cash(); HyperAudio.playCrowdGasp(true);
                 UI.de("🦸 YEREVAN STREET HERO!", "Ապրե՛ս, ախպեր ջան", victim.name + " is overjoyed and rewards you 12,000 ֏! The street cheers! (+28 Respect)");
-                releaseDrama(36);
+                releaseDrama();
               }
             },
             {
@@ -2059,7 +2059,7 @@
                 UI._e(); he.dram += 25000; state.dramas++;
                 addRespect(-10); addClout(90); UI.gt(); UI.at(); G.SND.cash(); UI.$a(1);
                 UI.de("💸 Shady Payday (+25,000 ֏)", "Զգո՛ւյշ", "Someone spotted you pocketing the cash — 1 star, move fast!");
-                releaseDrama(36);
+                releaseDrama();
               }
             }
           ]
@@ -2158,17 +2158,13 @@
         return;
       }
       if (!activeDrama) {
-        nextDramaTimer -= dt;
-        if (nextDramaTimer <= 0) {
-          if (!spawnDrama()) nextDramaTimer = 6;
-        }
         updateDramaBanner();
         return;
       }
 
       const d = activeDrama;
       const [a, b] = d.actors;
-      if (!a.actor || !b.actor) { releaseDrama(15); return; }
+      if (!a.actor || !b.actor) { releaseDrama(); return; }
       d.t += dt;
 
       if (d.type === "thief" && d.chasing) {
@@ -2187,7 +2183,7 @@
         a.a = Math.atan2(b.x - a.x, b.z - a.z);
         if (d.t > 34 || Math.hypot(b.x - P.x, b.z - P.z) > 105) {
           UI.de("The thief got away!", "Փախավ", "Next time hold Shift to sprint or intercept by car!");
-          releaseDrama(26);
+          releaseDrama();
           return;
         }
       } else if (!d.resolved) {
@@ -2196,20 +2192,15 @@
         d.z = (a.z + b.z) / 2;
         gatherCrowd(d, dt);
         d.sayT -= dt;
-        if (d.sayT <= 0 && d.lines) {
-          d.sayT = 2.6 + Math.random() * 1.2;
-          const line = d.lines[d.turn % d.lines.length];
+        if (d.sayT <= 0 && d.lines && d.turn < d.lines.length &&
+            Math.hypot(d.x - P.x, d.z - P.z) < 7) {
           const speaker = d.turn % 2 === 0 ? a : b;
-          d.turn++;
-          if (Math.hypot(d.x - P.x, d.z - P.z) < 42) {
-            UI.Er(speaker, line[0], line[1], line[2], 2.5);
-          }
-          if (d.type === "roadrage" && Math.random() < 0.45 && Math.hypot(d.x - P.x, d.z - P.z) < 35) {
-            G.SND && G.SND.horn && G.SND.horn();
-          }
+          const line = d.lines[d.turn++];
+          UI.Er(speaker, line[0], line[1], line[2], 2.5);
+          d.sayT = 7;
         }
         if (d.t > 55 || Math.hypot(d.x - P.x, d.z - P.z) > 110) {
-          releaseDrama(24);
+          releaseDrama();
           return;
         }
       }
@@ -2292,12 +2283,17 @@
       return null;
     }
 
-    window.__hyperPrompt = function (items) {
+    // Each extension gets the same list. The first action shown must match
+    // the one that will actually handle E, even if a pedestrian is nearby.
+    function actionPrompt(items, label) {
+      const existing = items.findIndex(([key]) => key === "E");
+      if (existing >= 0) items.splice(existing, 1);
+      items.unshift(["E", label.replace(/^\[E\]\s*/, "")]);
+    }
+    window.__hyperPrompt = function (items = []) {
       if (G.INT.on || C.Fi()) return;
-      const t = findNearbyTarget();
-      if (t) {
-        items.unshift(["E", t.prompt]);
-      }
+      const target = findNearbyTarget();
+      if (target) actionPrompt(items, target.prompt);
     };
 
     window.__hyperActE = function () {
@@ -3096,7 +3092,7 @@
 
     // Expose Hyper API for debugging/testing
     window.__hyper = {
-      addRespect, addClout,
+      addRespect, addClout, actionPrompt,
       state,
       applyCamPreset,
       spawnDrama,
