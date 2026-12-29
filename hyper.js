@@ -1446,7 +1446,7 @@
     window.__hyperCam = function (dt) {
       const t = P;
       const mode = CAM_MODES[camModeIdx];
-      const baseH = t.car ? 1.66 : mode.height;
+      const baseH = t.car ? 1.66 : mode.height + (window.__dest?.groundHeight(t.x, t.z) || 0);
 
       // Smooth target zoom distance & left/right shoulder glide
       const damp = rate => 1 - Math.exp(-rate * dt);
@@ -1486,7 +1486,7 @@
 
       // Right/Left shoulder vector perpendicular to yaw
       const rightX = -cosY, rightZ = sinY;
-      const shoulderFactor = (C.tn || t.car || desiredDist > 12 || G.INT.on) ? 0 : (1 - C.bS(6, 12, desiredDist));
+      const shoulderFactor = (C.tn || t.car || desiredDist > 12 || G.INT.on || window.__dest?.isActive()) ? 0 : (1 - C.bS(6, 12, desiredDist));
       const shoulderOff = mode.shoulder * shoulderFactor * shoulderSide;
 
       // Trace from the avatar outward. Sampling from the far end would let
@@ -1496,7 +1496,7 @@
         for (let testU = 0.36; testU < desiredDist + 0.19; testU += 0.19) {
           const cx = fx + rightX * shoulderOff - sinY * testU * cosP;
           const cz = fz + rightZ * shoulderOff - cosY * testU * cosP;
-          const hit = W.rt(cx, cz);
+          const hit = window.__dest?.isActive() ? window.__dest.obstacle(cx, cz, 0.1) : W.rt(cx, cz);
           if (hit && baseH + testU * sinP < hit.h + 0.16) {
             targetU = Math.max(0.68, testU - 0.30);
             break;
@@ -1549,7 +1549,9 @@
 
       const cam = G.camera;
       cam.position.copy(C.en);
-      C.Vu.set(smoothLookX, baseH + 0.06 + bobY * 0.4, smoothLookZ);
+      // Leave room above the visitor to frame the roofline at arrival.
+      const lift = window.__dest?.isActive() ? 0.51 * C.bS(2,5,smoothDist) * (1 - mapBlend) : 0;
+      C.Vu.set(smoothLookX, baseH + 0.06 + lift + bobY * 0.4, smoothLookZ);
       cam.lookAt(C.Vu);
 
       // Driver cockpit view when active
@@ -1630,7 +1632,7 @@
       // Body lean is applied once in world_fx, after the animation mixer.
       if (t.actor && t.actor.g && !t.car) {
         playerShadow.visible = t.actor.g.visible && !G.INT.on && !window.__cascade?.C.on;
-        playerShadow.position.set(t.x, 0.056, t.z);
+        playerShadow.position.set(t.x, 0.056 + (window.__dest?.groundHeight(t.x, t.z) || 0), t.z);
       } else {
         playerShadow.visible = false;
       }
@@ -3094,6 +3096,7 @@
 
     // Expose Hyper API for debugging/testing
     window.__hyper = {
+      addRespect, addClout,
       state,
       applyCamPreset,
       spawnDrama,

@@ -6,7 +6,7 @@
 (() => {
   "use strict";
   const GFX_KEY = "walk-armenia-gfx-v1";
-  const PERF_KEY = "walk-armenia-perf-v1";
+  const PERF_KEY = window.__lightGraphics ? "walk-armenia-lite-perf-v1" : "walk-armenia-perf-v1";
 
   // 1. Detect a weak / integrated GPU before render.js reads its saved mode.
   let gpu = "";
@@ -30,14 +30,14 @@
     const R = E.renderer;
     const dpr = window.devicePixelRatio || 1;
     // Resolution budget: weak GPUs start at ~1.0x, strong ones at up to 1.5x.
-    const maxScale = Math.min(dpr, weak ? 1.0 : 1.5);
+    const maxScale = Math.min(dpr, window.__lightGraphics ? 0.85 : weak ? 1.0 : 1.5);
     const minScale = 0.6;
     let scale = Math.max(minScale, Math.min(maxScale, saved.scale || maxScale));
     const apply = () => { try { if (Math.abs(R.getPixelRatio() - scale) > 0.01) R.setPixelRatio(scale); } catch {} };
     apply();
 
     // Lighter shadows on weak chips (2048 -> 1024 halves shadow cost).
-    if (weak && E.sun && E.sun.shadow) {
+    if ((weak || window.__lightGraphics) && E.sun && E.sun.shadow) {
       const fix = () => {
         if (E.sun.shadow.mapSize.x > 1024) {
           E.sun.shadow.mapSize.set(1024, 1024);
@@ -77,7 +77,7 @@
         else R.compile(E.scene, cam);
       } catch {}
     };
-    setTimeout(warm, 1500);
+    if (!window.__lightGraphics) setTimeout(warm, 1500);
 
     window.__perf = { gpu, weak, get scale() { return scale; }, set scale(v) { scale = v; apply(); } };
   }

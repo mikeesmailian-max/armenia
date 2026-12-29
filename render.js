@@ -9,6 +9,7 @@
     if (saved === "ultra" || saved === "balanced" || saved === "native") gfxMode = saved;
   } catch {}
 
+  if (window.__lightGraphics) gfxMode = "native";
   const FS_VERT = `
     varying vec2 vUv;
     void main() {
@@ -592,11 +593,11 @@
 
       // Call auxiliary world systems (weather, 3rd-person lean, destinations, story, spatial audio, 4K photoreal, restaurants)
       if (window.__worldFXTick) window.__worldFXTick(renderClock, dt);
-      if (window.__destTick) window.__destTick(renderClock);
+      if (window.__destTick) window.__destTick(renderClock, dt);
       if (window.__storyTick) window.__storyTick(renderClock);
       if (window.__spatialAudioTick) window.__spatialAudioTick(renderClock);
       if (window.__photorealTick) window.__photorealTick(renderClock, dt);
-      if (window.__architectureTick) window.__architectureTick();
+      if (window.__architectureTick && !window.__lightGraphics) window.__architectureTick();
       if (window.__restaurantTick) window.__restaurantTick(renderClock);
       if (window.__streetLifeTick) window.__streetLifeTick(renderClock);
       if (window.__cinemaStudioTick) window.__cinemaStudioTick();

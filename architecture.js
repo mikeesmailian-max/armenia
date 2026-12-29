@@ -100,8 +100,18 @@
           vec2 tile = vec2(mod(id, 3.0), 1.0 - floor(id / 3.0));
           vec2 scale = vec2(1.0/3.0, 0.5);
           vec2 tc = (tile + clamp(pBay, 0.006, 0.994)) * scale;
-          vec3 albedo = textureGrad(map, tc, dFdx(vMapUv) * scale, dFdy(vMapUv) * scale).rgb;
-          float lettering = texture2D(signSheet, vec2(pBay.x, (5.0-id+clamp((pBay.y-0.812)*5.38,0.015,0.985))/6.0)).a;
+          // Shift the recessed display with the viewing angle while the window
+          // frames and sign stay fixed to the street wall.
+          vec2 du = dFdx(vMapUv), dv = dFdy(vMapUv);
+          vec3 dp = dFdx(vViewPosition), dq = dFdy(vViewPosition);
+          vec3 view = normalize(vViewPosition);
+          vec3 tangent = (dp*dv.y - dq*du.y) * sign(du.x*dv.y - dv.x*du.y);
+          float side = dot(view,tangent) * inversesqrt(max(1e-14,dot(tangent,tangent)));
+          float recess = pane(pBay,vec2(0.09,0.2),vec2(0.605,0.764));
+          recess *= smoothstep(0.0,0.06,min(0.605-pBay.x,pBay.x-0.09));
+          tc.x += side * recess * 0.013;
+          vec3 albedo = textureGrad(map, tc, du * scale, dv * scale).rgb;
+          float lettering = texture2D(signSheet, vec2(pBay.x, (5.0-id+clamp((pBay.y-0.811)*6.08,0.015,0.985))/6.0)).a;
           albedo = mix(albedo, vec3(0.90, 0.70, 0.40), lettering);
           float glass = pane(pBay, vec2(0.063,0.17), vec2(0.64,0.797))
                       + pane(pBay, vec2(0.694,0.19), vec2(0.903,0.772));
@@ -123,6 +133,9 @@
           float luma = dot(stone,vec3(0.30,0.59,0.11));
           stone = mix(vec3(luma), stone, 0.58);
           stone *= mix(1.0, 0.35 + 0.50 * occupancy, glass);
+          float weathering = bayRand(floor(vMapUv*vec2(6.,12.))+floor(vColor.gb*19.0));
+          stone *= mix(0.94,1.055,weathering);
+          stone *= 1.0 - 0.11*smoothstep(0.91,1.0,pBay.y);
           diffuseColor.rgb *= stone;
         `)
         .replace("#include <color_fragment>", `
@@ -130,6 +143,16 @@
         `)
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(0.88, 0.24, glass);")
         .replace("#include <metalnessmap_fragment>", "float metalnessFactor = 0.08 * glass;")
+        .replace("#include <opaque_fragment>", `
+          vec3 faceView = normalize(vViewPosition);
+          float graze = 1.0 - clamp(dot(faceView,normal),0.0,1.0);
+          vec3 reflected = inverseTransformDirection(reflect(-faceView,normal),viewMatrix);
+          float sky = smoothstep(0.025,0.37,reflected.y);
+          vec3 ambientGlass = mix(vec3(0.12,0.092,0.075),vec3(0.5,0.68,0.89),sky);
+          float sheen = (0.065 + graze*graze*0.42)*glass;
+          outgoingLight = mix(outgoingLight, ambientGlass * min(vec3(1.3),irradiance), sheen);
+          #include <opaque_fragment>
+        `)
         .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance = totalEmissiveRadiance * lit + lamp;");
     };
     material.needsUpdate = true;
@@ -165,8 +188,12 @@
         mesh.setMatrixAt(mesh.count, matrix);
         mesh.setColorAt(mesh.count++, tint.setHex(color));
       }
-      box(length / 2, top - 0.09, 0.102, length + 0.12, 0.19, 0.25, stone);
-      box(length / 2, top - 0.23, 0.051, length, 0.09, 0.134, stone);
+      if (kind === SHOP) {
+        box(length / 2, top - 0.03, 0.08, length, 0.066, 0.22, stone);
+      } else {
+        box(length / 2, top - 0.09, 0.102, length + 0.12, 0.19, 0.25, stone);
+        box(length / 2, top - 0.23, 0.051, length, 0.09, 0.134, stone);
+      }
       if (kind === GLASS || kind === ARCH || kind === PANEL) {
         for (let row = 1; row < rows; row++) {
           box(length / 2, base + row * step, 0.042, length, kind === ARCH ? 0.17 : 0.086, 0.14, stone);

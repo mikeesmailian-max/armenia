@@ -274,6 +274,99 @@
 
     const animEmbers = [];
 
+    // Each cell in the dining sheet is a different plate. Leave unrelated
+    // orders and conversation choices unchanged.
+    const plates = [/khorovats/i, /tolma/i, /ishkhan|trout/i, /tonir lavash/i,
+      /margherita/i, /tagliatelle/i, /tiramisu/i, /cheese & fig/i,
+      /nigiri/i, /tonkotsu/i, /burger/i, /ribeye/i, /surj|pot coffee/i,
+      /chianti|areni noir|saperavi|pomegranate wine/i, /armenian gata/i, /sunset spritz/i];
+    const plateId = name => plates.findIndex(re => re.test(name));
+    const platePosition = id => (id % 4 * 100/3) + "% " + (Math.floor(id/4)*100/3) + "%";
+    const preview = document.createElement("figure");
+    preview.id = "dishPreview";
+    const caption = document.createElement("figcaption");
+    const photo = document.createElement("div");
+    preview.append(photo, caption);
+    let ordered = -1;
+    window.__menuPhotos = (wrap, options) => {
+      preview.remove();
+      const selected = ordered;
+      ordered = -1;
+      for (let i = 0; i < options.length; i++) {
+        const id = plateId(options[i].en);
+        if (id < 0 || !options[i].right) continue;
+        const img = document.createElement("i");
+        img.className = "platePhoto";
+        img.style.backgroundPosition = platePosition(id);
+        img.setAttribute("aria-hidden", "true");
+        const button = wrap.children[i];
+        button.querySelector("span")?.before(img);
+        const show = () => {
+          if (caption.textContent === options[i].en) return;
+          photo.style.backgroundPosition = platePosition(id);
+          caption.textContent = options[i].en;
+        };
+        if (!preview.parentElement || id === selected) show();
+        if (!preview.parentElement) document.getElementById("talk").prepend(preview);
+        button.addEventListener("pointermove", show);
+        button.addEventListener("focus", show);
+      }
+    };
+
+    const meals = new Map();
+    let atlas;
+    function makeMeal(id) {
+      if (meals.has(id)) return meals.get(id);
+      if (!atlas) {
+        atlas = T.TexLoader.load("real/dining.png");
+        atlas.colorSpace = T.SRGB;
+        atlas.anisotropy = 4;
+      }
+      const dish = new T.Group();
+      const china = new T.StdMat({ color: 0xf4ebd8, roughness: 0.21 });
+      const rim = new T.Mesh(new T.Cyl(0.135, 0.092, 0.014, 48), china);
+      rim.position.y = 0.008;
+      dish.add(rim);
+      const edge = new T.Mesh(new T.Cyl(0.134, 0.134, 0.002, 48),
+        new T.StdMat({ color: 0x395762, roughness: 0.32 }));
+      edge.position.y = 0.014;
+      dish.add(edge);
+      // Taper a textured food surface down to the plate edge. Use projected
+      // UVs so the portions keep their proportions from a seated viewpoint.
+      const mound = new T.Sph(1, 36, 16, 0, Math.PI * 2, 0, Math.PI * 0.5);
+      const { position: pos, uv } = mound.attributes;
+      const height = id === 4 ? 0.011 : id === 10 ? 0.078 : 0.035;
+      for (let j = 0; j < pos.count; j++) {
+        const x = pos.getX(j), y = pos.getY(j), z = pos.getZ(j);
+        uv.setXY(j, (id%4 + 0.5 + 0.46*x)/4, (3-Math.floor(id/4) + 0.5 - 0.46*z)/4);
+        const ridge = Math.sin(x*17+z*9) * Math.cos(z*14-x*3);
+        pos.setXYZ(j, x*0.119, y*height*(1+0.16*ridge), z*0.119);
+      }
+      mound.computeVertexNormals();
+      const food = new T.Mesh(mound, new T.StdMat({ map: atlas, roughness: 0.57 }));
+      food.position.y = 0.015;
+      food.castShadow = food.receiveShadow = true;
+      dish.add(food);
+      meals.set(id, dish);
+      return dish;
+    }
+    window.__serveMeal = item => {
+      ordered = plateId(item[0]);
+      const seat = G.INT.sit;
+      const dish = seat?.t?.dish?.[seat.i];
+      if (!dish || item[7] || item[5] === "hookah") return;
+      const id = ordered;
+      const plated = id >= 0 && id !== 12 && id !== 13 && id !== 15;
+      if (dish.userData.meal) dish.remove(dish.userData.meal);
+      dish.userData.meal = null;
+      for (const obj of dish.children) obj.visible = !plated;
+      if (plated) {
+        const meal = makeMeal(id).clone();
+        dish.add(meal);
+        dish.userData.meal = meal;
+      }
+    };
+
     function makeMarqueeTex(name, badge, hy, est, rating, bg, fg, accentHex) {
       const cv = document.createElement("canvas");
       cv.width = 768; cv.height = 192;

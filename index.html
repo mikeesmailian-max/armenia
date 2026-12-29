@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Walk Armenia</title>
 <link rel="icon" href="data:,">
-<link rel="preload" href="real/storefronts.png" as="image" crossorigin>
-<link rel="preload" href="real/tuff-windows.png" as="image" crossorigin>
 <style>
 :root{--ink:#f6efe4;--dim:#c9bfb0;--panel:rgba(14,17,24,.8);--line:rgba(255,255,255,.16);--apricot:#f4b04a;--night:#0c0f15;--red:#e2533f;
   --display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -188,6 +186,26 @@ body.photo #camTog{display:none!important}
 #tourPlayer{z-index:15;background:#000;align-items:stretch;justify-content:stretch;flex-direction:column}
 #tpStage{position:absolute;inset:0;overflow:hidden;background:#000;cursor:grab}
 #tpStage:active{cursor:grabbing}
+#tpStage{touch-action:none}
+#tourPlayer.scenery :is(#tpMeta,#tpBottom,#tpTopBtns>:not(#tpView)){display:none}
+#tourPlayer.scenery #tpTop{justify-content:flex-end}
+#tourPlayer.scenery #tpView{opacity:.55}
+#tourPlayer.scenery #tpView:is(:hover,:focus){opacity:1}
+body.onTour :is(#mini,#eraSw,#street,#side,#labels,#dramaBar,#gps){display:none!important}
+body.onTour:has(.ov.on) #destBackPill{visibility:hidden}
+@media(max-width:740px){
+ #tourPlayer #tpTop{top:6px;left:6px;right:6px;gap:5px;flex-wrap:wrap}
+ #tourPlayer #tpMeta{padding:7px;width:100%}
+ #tourPlayer #tpTitle{font-size:16px}
+ #tourPlayer #tpTopBtns{gap:4px;justify-content:flex-start}
+ #tourPlayer #tpTopBtns>*,#tourPlayer #tpCtrls button{font-size:11px;padding:7px}
+ #tourPlayer #tpChapters{flex-wrap:nowrap;overflow:auto;padding-bottom:3px}
+ #tourPlayer .tpChap{flex:none}
+ #tourPlayer #tpBottom{padding:12px 10px 8px}
+ #tourPlayer #tpCredit,#tourPlayer #tpSub{display:none}
+ #tourPlayer #tpSubEn,#tourPlayer #tpSubHy{font-size:13px}
+ body.onTour #destBackPill{left:auto!important;right:8px;transform:none!important;top:60px!important}
+}
 .tpImg,.tpVid{position:absolute;inset:-6%;width:112%;height:112%;object-fit:cover;opacity:0;transition:opacity 1.1s ease;will-change:transform,opacity}
 .tpImg.on,.tpVid.on{opacity:1}
 #tpGmap{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;z-index:2;background:#0e141c}
@@ -235,6 +253,42 @@ body.portrait #portraitExit{display:block}
   #toast{top:98px}
   #prompt{max-width:92vw;white-space:normal;flex-wrap:wrap;gap:4px;font-size:12px}
 }
+#start .box{width:min(548px,calc(100vw - 28px));padding:clamp(16px,3vw,28px);background:rgba(15,19,25,.94)}
+#start h2{font-size:clamp(22px,4vw,32px)}
+#start #lead{line-height:1.55;color:#ddd8ce}
+#start summary{cursor:pointer;color:var(--apricot);padding:8px 0 2px}
+#start #keys{grid-template-columns:minmax(96px,30%) 1fr;align-items:start}
+#start #keys kbd{white-space:normal}
+#startrow select{flex:1;min-width:130px}
+#start #play{min-width:100px}
+#recovery button{margin:8px 6px 2px 0}
+#loadmsg{min-height:1.4em}
+#dishPreview{display:none}
+@media(min-width:920px){
+  #dishPreview{display:block;margin:0 22px 0 0;width:min(34vw,410px,74vh);border:1px solid #fff3;border-radius:16px;overflow:hidden;box-shadow:0 20px 60px #0006;background:#191a1c}
+  #dishPreview div{aspect-ratio:1;background:url("real/dining.png") no-repeat;background-size:400% 400%}
+  #dishPreview figcaption{padding:15px 20px;font:600 20px/1.2 var(--display);color:#fff1df}
+  #talk:has(#dishPreview) .box{width:min(56vw,600px)}
+}
+#talk:has(#dishPreview) .platePhoto{width:clamp(46px,7.5vh,68px)}
+body:has(#dishPreview):has(#talk.on) :is(#side,#mini,#labels,#audioDock,#eraSw,#camTog,#dramaBar,#toast){visibility:hidden}
+.platePhoto{flex:0 0 auto;width:clamp(50px,7vw,76px);aspect-ratio:1;border-radius:6px;background:url("real/dining.png") no-repeat;background-size:400% 400%;box-shadow:inset 0 0 0 1px #ffffff30}
+#tOpts:has(.platePhoto) .opt{padding:7px 10px}
+#tOpts:has(.platePhoto) .opt span{line-height:1.3}
+#tOpts:has(.platePhoto) .opt small{margin-top:4px}
+@media(max-width:500px){#tOpts:has(.platePhoto) .opt kbd{display:none}#tOpts:has(.platePhoto) .opt{font-size:12px;gap:6px}}
+body.conversation #talk{justify-content:flex-end;padding:3vw;background:linear-gradient(90deg,transparent 35%,rgba(10,14,20,.54))}
+body.conversation #talk .box{width:min(480px,45vw);background:rgba(17,20,26,.93);padding:20px}
+body.conversation #talk .who{padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:14px}
+body.conversation #talk .en{font-size:16px;color:var(--ink)}
+body.conversation :is(#side,#camTog,#labels,#mini,#audioDock,#prompt,#hud,#toast,#dramaBar,#cam,#eraSw,#touch){visibility:hidden}
+body.conversation>button[style*="bottom: 150px"]{display:none!important}
+@media(max-width:759px){
+  body.conversation #talk{align-items:flex-end;justify-content:center;background:linear-gradient(0deg,#101319,transparent 65%)}
+  body.conversation #talk .box{width:100%;max-height:52dvh;padding:14px}
+  body.conversation .hy{font-size:19px}
+}
+body:has(#start.on) :is(#hud,#side,#audioDock,#eraSw,#camTog,#mini,#labels,#prompt,#dramaBar){visibility:hidden}
 </style>
 </head>
 <body>
@@ -274,9 +328,11 @@ body.portrait #portraitExit{display:block}
 <script>(function(){var t=document.getElementById('camTog'),c=document.getElementById('cam');t.addEventListener('click',function(){var o=c.classList.toggle('open');t.setAttribute('aria-expanded',o);t.textContent=o?'Menu \u25b4':'Menu \u25be'});})();</script><div id="touch"><button data-k="e">E</button><button data-k="g">G</button><button data-k="t">T</button><button data-k="r">R</button><button data-k="f">F</button></div>
 
 <div class="ov on" id="start"><div class="panel box">
-  <h2>Քայլիր Հայաստանում<small>WALK ARMENIA · HYPER-REAL CENTRAL YEREVAN</small></h2>
-  <p id="lead">Real streets, real building footprints and real satellite ground across central Yerevan. Drink from stone pulpulaks, hear live Armenian duduk, play high-stakes nardi, explore with Google-style maps, and jump right into live street drama.</p>
-  <div id="keys">
+  <h2>Քայլիր Հայաստանում<small>WALK ARMENIA · YEREVAN</small></h2>
+  <p id="lead">Walk with <b>W A S D</b>, drag to look around, and press <b>E</b> to talk or step inside. Press <b>U</b> to tour Armenia.</p>
+  <div id="bar"><i></i></div><div class="note" id="loadmsg" role="status">Loading the city…</div>
+  <div id="recovery" hidden><button id="retryGame">Retry</button><button id="liteGame">Use light graphics</button></div>
+  <details id="controlGuide"><summary>All controls</summary><div id="keys">
     <kbd>W / A / S / D</kbd><span>Walk &amp; steer. Hold <b>Shift</b> to sprint. Mouse drag or click to orbit the cinematic 3rd-person camera.</span>
     <kbd>B / Q / H / I / X / N</kbd><span><b>B</b> 3rd-person camera · <b>Q</b> swap shoulder · <b>H</b> 85mm Face View · <b>I</b> 4K Ray-Trace 12-Shot Film Studio · <b>X</b> weather · <b>N</b> lighting.</span>
     <kbd>U / J / M</kbd><span><b>U</b> Armenia Top 10 Tours &amp; Playable 3D Hubs (Khor Virap, Garni, Sevan) · <b>J</b> Storylines, Café Empire &amp; Garage · <b>M</b> Live Google Maps.</span>
@@ -287,10 +343,9 @@ body.portrait #portraitExit{display:block}
     <kbd>Hop / Yeraz Go</kbd><span>Ride apps on the side panel or the phone (<b>P</b>): pick a place, a class and card or cash, wait for your driver, press <b>F</b> to get in, then pay and tip.</span>
     <kbd>Cascade</kbd><span>Walk to the foot of the Cascade and press <b>E</b> to climb (<b>W/S</b>, <b>Shift</b> to hurry). At the top press <b>E</b> for the Ararat view.</span>
     <kbd>1996 / Today</kbd><span>Switch at the top of the screen. <b>👤 Join as a character</b> puts you or a friend in the city with a name tag and a share link.</span>
-  </div>
-  <div id="bar"><i></i></div><div class="note" id="loadmsg">Loading the city…</div>
+  </div></details>
   <div id="startrow"><label for="startAt">Start at</label><select id="startAt"><option value="resume">Where I left off</option><option value="north">Northern Avenue</option><option value="rsq">Republic Square</option><option value="opera">The Opera</option><option value="cascade">The Cascade</option><option value="vern">Vernissage market</option><option value="club">A nightclub, at night</option><option value="map">Pick on the map</option></select><button id="play" disabled>Play</button></div>
-  <p class="note">A game, not footage. Real OpenStreetMap streets &amp; footprints, Poly Haven CC0 scans, and spoken Eastern Armenian lines.</p>
+  <p class="note">Explore streets mapped by OpenStreetMap contributors and hear spoken Eastern Armenian.</p>
 </div></div>
 
 <div class="ov" id="talk"><div class="panel box" role="dialog" aria-label="Conversation">
@@ -373,6 +428,7 @@ body.portrait #portraitExit{display:block}
       <div class="sub" id="tpSub"></div>
     </div>
     <div id="tpTopBtns">
+      <button id="tpView" title="Show the scenery. Scroll to zoom and drag to look around.">Hide controls</button>
       <button id="tpBtnGmap" title="Switch to real live Google Maps Satellite view of this exact spot">🌍 Real Google Maps</button>
       <a id="tpBtnSv" href="#" target="_blank" rel="noopener">🚶 Street View ↗</a>
       <button id="tpBtnSnap" title="Save souvenir stamp (+Respect & Clout)">📸 Souvenir Photo</button>
@@ -400,30 +456,26 @@ body.portrait #portraitExit{display:block}
 
 <div class="ov" id="info"><div class="panel box"><h2 id="iT"></h2><div id="iB" style="margin-top:10px"></div><p style="margin:14px 0 0"><button id="iOk">Close</button></p></div></div>
 
+<script src="startup.js?v=3"></script>
 <script src="city.js"></script>
 <script src="poi.js"></script>
 <script src="net.js"></script>
 <script src="arm.js"></script>
-<script src="models/me.js"></script>
-<script src="models/am.js"></script>
-<script src="models/af.js"></script>
-<script src="models/cop.js"></script>
-<script src="models/anim.js"></script>
 <script src="models/props.js"></script>
 <script src="mocap.js"></script>
 <script src="vox.js"></script>
-<script src="perf.js?v=1"></script>
-<script src="game.js?v=1795586000"></script>
-<script src="hyper.js?v=1795589101"></script>
-<script src="tours.js?v=1795586000"></script>
-<script src="architecture.js?v=1"></script>
-<script src="render.js?v=1795589101"></script>
+<script src="perf.js?v=2"></script>
+<script src="game.js?v=1795589200"></script>
+<script src="hyper.js?v=1795589200"></script>
+<script src="tours.js?v=1795589200"></script>
+<script src="architecture.js?v=2"></script>
+<script src="render.js?v=1795589200"></script>
 <script src="world_fx.js?v=1795589101"></script>
-<script src="destinations.js?v=1795586000"></script>
+<script src="destinations.js?v=1795589200"></script>
 <script src="story.js?v=1795586000"></script>
 <script src="spatial_audio.js?v=1795586000"></script>
-<script src="photoreal4k.js?v=1795589101"></script>
-<script src="restaurants.js?v=1795586000"></script>
+<script src="photoreal4k.js?v=1795589200"></script>
+<script src="restaurants.js?v=1795589200"></script>
 <script src="street_life.js?v=1795587000"></script>
 <script src="cinema_raytrace.js?v=1795589000"></script>
 <script src="fights.js?v=1"></script>

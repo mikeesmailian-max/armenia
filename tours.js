@@ -335,7 +335,7 @@
         gmapOn: !!startInGmap,
         prevMusic,
         dragX: 0, dragY: 0,
-        activeImg: 0
+        activeImg: 0, zoom: 1, clean: false, loading: false
       };
 
       UI._e();
@@ -366,6 +366,9 @@
 
     function syncTourControls() {
       if (!session) return;
+      $("tourPlayer").classList.toggle("scenery", session.clean);
+      $("tpView").textContent = session.clean ? "Show controls" : "Hide controls";
+      $("tpView").setAttribute("aria-pressed",String(session.clean));
       $("tpPlayPause").textContent = session.paused ? "▶ Play" : "⏸ Pause";
       $("tpNarr").textContent = session.narrOn ? "🗣 Guide Voice: On" : "🗣 Guide Voice: Off";
       $("tpBtnGmap").classList.toggle("on", session.gmapOn);
@@ -380,6 +383,7 @@
       const it = session.items[session.stopIdx];
       if (session.gmapOn && it) {
         session.paused = true;
+        $("tpVid").pause();
         stopGuideSpeech();
         $("tpGmap").src = gmapEmbedUrl(it.lat, it.lon, 17);
       }
@@ -402,7 +406,7 @@
       if (!it) return;
       session.stopIdx = stopIdx;
       session.slideIdx = slideIdx;
-      session.dragX = 0; session.dragY = 0;
+      session.dragX = 0; session.dragY = 0; session.zoom = 1;
       markVisited(it);
 
       const slide = it.slides[slideIdx % it.slides.length];
@@ -427,29 +431,44 @@
       }
 
       const imgA = $("tpImgA"), imgB = $("tpImgB"), vid = $("tpVid");
+      // Keep the old frame until the next one is ready, even on slow connections.
+      const pending = session;
+      const sequence = pending.sequence = (pending.sequence || 0) + 1;
+      pending.loading = true;
+      stopGuideSpeech();
+      const ready = (el, failed = false) => {
+        if (session !== pending || pending.sequence !== sequence) return;
+        pending.loading = false;
+        if (!failed) {
+          for (const frame of [imgA,imgB,vid]) frame.classList.toggle("on", frame === el);
+          if (el !== vid) session.activeImg = el === imgA ? 0 : 1;
+          if (el === vid && !session.paused && !session.gmapOn) vid.play().catch(() => {});
+        } else {
+          $("tpSubEn").textContent = "Image unavailable. " + slide.en;
+        }
+        if (announce && !session.gmapOn && !session.paused) speakGuide(slide.en);
+        const next = it.slides[slideIdx+1] || session.items[stopIdx+1]?.slides[0];
+        if (next?.type === "img" && !navigator.connection?.saveData) {
+          const preload = session.preload = new Image();
+          preload.fetchPriority = "low";
+          preload.src = next.src;
+        }
+      };
+      vid.pause();
+      vid.onloadeddata = vid.onerror = null;
       if (slide.type === "vid") {
-        imgA.classList.remove("on");
-        imgB.classList.remove("on");
+        vid.onloadeddata = () => ready(vid);
+        vid.onerror = () => ready(vid,true);
         vid.src = slide.src;
-        vid.currentTime = 0;
-        vid.classList.add("on");
-        vid.play().catch(() => {});
       } else {
-        vid.pause();
-        vid.classList.remove("on");
         const nextImg = session.activeImg === 0 ? imgB : imgA;
-        const prevImg = session.activeImg === 0 ? imgA : imgB;
-        session.activeImg = 1 - session.activeImg;
+        nextImg.style.transform = "scale(" + (slide.kb?.[0] || 1) + ")";
         nextImg.src = slide.src;
-        nextImg.classList.add("on");
-        prevImg.classList.remove("on");
+        nextImg.decode().then(() => ready(nextImg), () => ready(nextImg,true));
       }
 
       if (session.gmapOn) {
         $("tpGmap").src = gmapEmbedUrl(it.lat, it.lon, 17);
-      }
-      if (announce && !session.gmapOn) {
-        speakGuide(slide.en);
       }
       syncTourControls();
     }
@@ -463,13 +482,16 @@
 
     function tourLoop(now) {
       if (!session || G.ui.open !== "tourPlayer") return;
-      const dt = Math.min(0.1, (now - lastFrame) / 1000);
+      // The first frame timestamp may precede the click that started this tour.
+      const dt = Math.max(0, Math.min(0.25, (now - lastFrame) / 1000));
       lastFrame = now;
 
-      if (!session.paused && !session.gmapOn) {
+      if (!session.paused && !session.gmapOn && !session.loading) {
         session.elapsed += dt;
         if (session.elapsed >= session.totalDur) {
           session.elapsed = session.totalDur;
+          $("tpVid").pause();
+          session.clean = false;
           session.paused = true;
           syncTourControls();
           UI.de("🇦🇲 Tour Complete!", "Շնորհակալություն", "All stops stamped in your Armenia Passport! Explore Real Google Maps or exit back to Yerevan.");
@@ -490,12 +512,15 @@
 
       // Smooth 60 FPS Ken Burns cinematic camera motion + manual drag offset
       const slide = it.slides[slideIdx];
-      if (slide.type === "img") {
-        const u = Math.max(0, Math.min(1, (inStop - slideIdx * slideDur) / slideDur));
+      if (slide.type === "img" && !session.loading) {
+        const t = Math.max(0, Math.min(1, (inStop - slideIdx * slideDur) / slideDur));
+        const u = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : t*t*(3-2*t);
         const kb = slide.kb || [1.02, 1.12, -1.5, 0, 1.5, 0];
-        const sc = kb[0] + (kb[1] - kb[0]) * u;
-        const tx = kb[2] + (kb[4] - kb[2]) * u + session.dragX;
-        const ty = kb[3] + (kb[5] - kb[3]) * u + session.dragY;
+        const sc = (kb[0] + (kb[1] - kb[0]) * u) * session.zoom;
+        const margin = (sc - 1)*50 + 5;
+        const bound = v => Math.min(margin,Math.max(-margin,v));
+        const tx = bound(kb[2] + (kb[4] - kb[2]) * u + session.dragX);
+        const ty = bound(kb[3] + (kb[5] - kb[3]) * u + session.dragY);
         const curImg = session.activeImg === 0 ? $("tpImgA") : $("tpImgB");
         curImg.style.transform = `translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0) scale(${sc.toFixed(4)})`;
       }
@@ -511,7 +536,10 @@
       cancelAnimationFrame(rafId);
       stopGuideSpeech();
       const vid = $("tpVid");
-      if (vid) { vid.pause(); vid.classList.remove("on"); }
+      if (vid) { vid.pause(); vid.onloadeddata = vid.onerror = null; vid.removeAttribute("src"); vid.load(); }
+      for (const id of ["tpImgA","tpImgB","tpVid"]) $(id).classList.remove("on");
+      $("tpGmap").removeAttribute("src");
+      $("tourPlayer").classList.remove("scenery");
       const it = session && session.items[session.stopIdx];
       const prevMusic = session && session.prevMusic;
       session = null;
@@ -521,6 +549,7 @@
       }
       if (dropTo3D && it) {
         if (it.drop3D) {
+          window.__dest?.exitToYerevan(true);
           G.goTo(it.drop3D.x, it.drop3D.z);
           UI.de("Arrived at " + it.drop3D.label, it.hy, "Your tour coach dropped you right here in 3D Yerevan!");
         } else if (window.__dest && window.__dest.hasHub(it.id)) {
@@ -532,13 +561,24 @@
     // ---- 4. WIRE UP ALL TOUR CONTROLS & DRAG-TO-LOOK ----
     $("thClose").addEventListener("click", () => UI._e());
     $("thGrandGo").addEventListener("click", bookGrandTour);
+    $("tpView").addEventListener("click", () => {
+      if (!session) return;
+      session.clean = !session.clean;
+      syncTourControls();
+    });
     $("tpBtnExit").addEventListener("click", () => exitTour(false));
     $("tpBtnGmap").addEventListener("click", () => session && setTourGmap(!session.gmapOn));
     $("tpPlayPause").addEventListener("click", () => {
       if (!session) return;
       if (session.gmapOn) setTourGmap(false);
       session.paused = !session.paused;
-      if (session.paused) stopGuideSpeech();
+      if (session.elapsed >= session.totalDur && !session.paused) jumpToStop(0);
+      const vid = $("tpVid");
+      if (session.paused) { stopGuideSpeech(); vid.pause(); }
+      else if (!session.loading) {
+        if (vid.classList.contains("on")) vid.play().catch(() => {});
+        speakGuide(session.items[session.stopIdx].slides[session.slideIdx].en);
+      }
       syncTourControls();
     });
     $("tpPrev").addEventListener("click", () => session && jumpToStop(session.stopIdx - 1));
@@ -576,19 +616,34 @@
       const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
       session.elapsed = frac * session.totalDur;
       const stopIdx = Math.min(session.items.length - 1, Math.floor(session.elapsed / session.stopDur));
-      loadStopSlide(stopIdx, 0, true);
+      const slides = session.items[stopIdx].slides;
+      const portion = session.elapsed/session.stopDur - stopIdx;
+      loadStopSlide(stopIdx, Math.min(slides.length-1, Math.floor(portion*slides.length)), true);
     });
 
     // Drag to pan/look around real photos inside tour stage!
+    const stage = $("tpStage");
     let dragPt = null;
-    $("tpStage").addEventListener("pointerdown", (ev) => { dragPt = [ev.clientX, ev.clientY]; });
-    window.addEventListener("pointermove", (ev) => {
-      if (!dragPt || !session || session.gmapOn) return;
-      session.dragX = Math.max(-5, Math.min(5, session.dragX + (ev.clientX - dragPt[0]) * 0.018));
-      session.dragY = Math.max(-5, Math.min(5, session.dragY + (ev.clientY - dragPt[1]) * 0.018));
-      dragPt = [ev.clientX, ev.clientY];
+    stage.addEventListener("wheel", ev => {
+      if (!session || session.gmapOn) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      session.zoom = Math.max(1,Math.min(2.4,session.zoom * Math.exp(-ev.deltaY*0.001)));
+      if (session.zoom === 1) session.dragX = session.dragY = 0;
+    }, { passive: false });
+    stage.addEventListener("pointerdown", ev => {
+      stage.setPointerCapture(ev.pointerId);
+      dragPt = [ev.clientX,ev.clientY];
     });
-    window.addEventListener("pointerup", () => { dragPt = null; });
+    stage.addEventListener("pointermove", ev => {
+      if (!dragPt || !session || session.gmapOn) return;
+      const margin = 5 + (session.zoom-1)*50;
+      const clamp = v => Math.max(-margin,Math.min(margin,v));
+      session.dragX = clamp(session.dragX+(ev.clientX-dragPt[0])*89/stage.clientWidth);
+      session.dragY = clamp(session.dragY+(ev.clientY-dragPt[1])*89/stage.clientHeight);
+      dragPt = [ev.clientX,ev.clientY];
+    });
+    stage.addEventListener("lostpointercapture", () => { dragPt = null; });
 
     // HUD, Side, Map & Hotkey (U) Entry Points
     for (const id of ["bTours", "bToursSide", "mTourBtn"]) {
