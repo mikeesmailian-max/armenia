@@ -289,6 +289,7 @@
 
     // ---- 3. ~3-MINUTE CINEMATIC GUIDED TOUR THEATER ----
     let session = null; // { items, grand, stopIdx, slideIdx, elapsed, totalDur, stopDur, slideDur, paused, narrOn, gmapOn, prevMusic, dragX, dragY, activeImg }
+    const frames = window.__gameClock || { request: fn => requestAnimationFrame(fn), cancel: id => cancelAnimationFrame(id) };
     let rafId = 0, lastFrame = 0;
 
     function fmtTime(sec) {
@@ -347,8 +348,8 @@
       else setTourGmap(false);
 
       lastFrame = performance.now();
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(tourLoop);
+      frames.cancel(rafId);
+      rafId = frames.request(tourLoop);
     }
 
     function buildChapterPills() {
@@ -529,11 +530,11 @@
       $("tpTime").textContent = `${fmtTime(session.elapsed)} / ${fmtTime(session.totalDur)}`;
       $("tpBarFill").style.width = `${Math.min(100, (session.elapsed / session.totalDur) * 100).toFixed(2)}%`;
 
-      rafId = requestAnimationFrame(tourLoop);
+      rafId = frames.request(tourLoop);
     }
 
     function exitTour(dropTo3D) {
-      cancelAnimationFrame(rafId);
+      frames.cancel(rafId);
       stopGuideSpeech();
       const vid = $("tpVid");
       if (vid) { vid.pause(); vid.onloadeddata = vid.onerror = null; vid.removeAttribute("src"); vid.load(); }

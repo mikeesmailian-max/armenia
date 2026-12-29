@@ -5,6 +5,10 @@
 // so the game doesn't freeze the first time a new material comes into view.
 (() => {
   "use strict";
+  const frames = window.__gameClock || {
+    request: callback => requestAnimationFrame(callback),
+    cancel: id => cancelAnimationFrame(id)
+  };
   const GFX_KEY = "walk-armenia-gfx-v1";
   const PERF_KEY = window.__lightGraphics ? "walk-armenia-lite-perf-v1" : "walk-armenia-perf-v1";
 
@@ -50,20 +54,20 @@
     // 2. Dynamic resolution: watch real frame times, step resolution down when slow, back up when fast.
     let last = performance.now(), acc = 0, n = 0, slowWin = 0, fastWin = 0;
     function frame(t) {
-      requestAnimationFrame(frame);
+      frames.request(frame);
       const dt = t - last; last = t;
       if (document.hidden || dt > 400 || !window.__ready) return; // ignore tab switches / loading
       acc += dt; n++;
       if (acc < 1500) return;
       const avg = acc / n; acc = 0; n = 0;
-      if (avg > 30) { slowWin++; fastWin = 0; } else if (avg < 18) { fastWin++; slowWin = 0; } else { slowWin = fastWin = 0; }
+      if (avg > (frames.fallback ? 44 : 30)) { slowWin++; fastWin = 0; } else if (avg < 18) { fastWin++; slowWin = 0; } else { slowWin = fastWin = 0; }
       if (slowWin >= 2 && scale > minScale) { scale = Math.max(minScale, +(scale - 0.15).toFixed(2)); slowWin = 0; apply(); save(); }
       else if (fastWin >= 4 && scale < maxScale) { scale = Math.min(maxScale, +(scale + 0.1).toFixed(2)); fastWin = 0; apply(); save(); }
       // Other scripts (hyper.js) may reset the pixel ratio; keep ours.
       apply();
     }
     const save = () => { try { localStorage.setItem(PERF_KEY, JSON.stringify({ scale })); } catch {} };
-    requestAnimationFrame(frame);
+    frames.request(frame);
 
     // 3. Warm up shaders once the world is built, so turning around doesn't hitch.
     let warmed = false;
